@@ -82,8 +82,8 @@ export type io_type =
 export interface anchor {
     //
     //The html element that is the parent of all the elements that make
-    //up this io. Tyically it is a td, but we have generalised in preparation
-    //for ios that are not laid out in a tabbular fashion, i.e., the label
+    //up this io. Tyically it is a td, but we have generalised it in preparation
+    //for ios that are not laid out in a tabular fashion, i.e., the label
     //layout
     element:HTMLElement,
     //
@@ -358,17 +358,17 @@ export abstract class io extends view.view{
         col: schema.column,
     ): io{
         //
-        //Read only collumns will be tagged as such.
+        //Read only columns will be tagged as such.
         if (col.read_only !== undefined && col.read_only)
                 return new readonly(anchor, {col});
         //
-        //Atted to the foreign and primary key columns
+        //Attend to the foreign and primary key columns
         if (col instanceof schema.primary) 
             return new primary(anchor, {col});
         if (col instanceof schema.foreign) 
             return new foreign(anchor, undefined, {col});
         //
-        //Attend the attributes
+        //Attend to the attributes
         //
         //A column is a checkbox if...
         if (
@@ -412,10 +412,10 @@ export abstract class io extends view.view{
             //... its name matches one of the following ...
             ["website", "url", "webpage"].find(cname => cname === col.name)
             // 
-            //...or it's taged as url using the comment.
+            //...or it's tagged as url using the comment.
             || col.url !== undefined
          )
-                    return new url(anchor, {col});
+        return new url(anchor, {col});
         //
         //SELECT 
         //The io type is select if the select propety is set at the column level
@@ -756,7 +756,7 @@ export class readonly extends io{
         update_outputs():void{}
     }
 
-//The foreign key io class supports input/output function for foreign key 
+//The foreign key io class supports the input/output function for foreign key 
 //attributes. It is designed to improve the user's experience of capturing 
 //foreign key data beyond what phpMyadmin does 
 export class foreign extends io{

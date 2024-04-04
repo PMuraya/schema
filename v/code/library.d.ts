@@ -3,7 +3,21 @@ import * as quest from "./questionnaire.js";
 import { path } from "./tree.js";
 import * as reg from "./registration/classes.js";
 
-export type metadata = {name:string, len:number, type:'str'|'int', table:string|null};
+//Column metadata of en entity as returned by an sql
+export type metadata = {
+    //
+    //Name of the column
+    name:string, 
+    //
+    //Size of teh column
+    len:number, 
+    //
+    //Type of column???
+    type:'str'|'int',
+    //
+    //Name of the sourec table, if present 
+    table:string|null
+};
 
 //Modelling the database connection
 class database {

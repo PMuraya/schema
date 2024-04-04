@@ -1,5 +1,6 @@
 //Mechamism for schema to access the mutall library 
 import {view, mutall_error} from "./../../../outlook/v/code/view.js";
+import {exec} from "./../../../schema/v/code/server.js";
 //
 //Re-export mutall error (for backward compatibility)
 export {mutall_error}
@@ -275,6 +276,22 @@ export class database extends schema{
         
         return roles;   
     }
+
+    //Returns a datanase if it exist; if it does not, create one
+    static async open_dbase(dbname:string):Promise<database>{
+        //
+        let dbase:database;
+        //
+        if (dbase = databases[dbname]) return dbase;
+        //
+        //Get the structure of the dbname
+        const Idbase = await exec('database',[dbname],'export_structure',[]);
+        //
+        //Construct a database
+        dbase = new database(Idbase);
+        //
+        return dbase;
+    }    
       
 }
 //
