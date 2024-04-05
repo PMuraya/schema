@@ -1533,7 +1533,7 @@ class database extends schema {
     //standard method. We use this method for sqls that don't return a result
     function query($sql): void{
         //
-        //NB. We cannot access the pdo clas from Js, hence this workround
+        //NB. We cannot access the pdo class from Js, hence this workround
         $this->pdo->query($sql);
     }
     
