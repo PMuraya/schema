@@ -195,10 +195,6 @@ export async function exec_nonparam(
     //Prepare to collect the data to send to the server
     const formdata = new FormData();
     //
-    //Add the application URL from the schema class. (See the new approach
-    //below)
-    formdata.append("url", schema.app_url);
-    //
     //Add the current working directory, if available. This will replace the
     //need for reading the app_url from a setup file
     if (cwd) formdata.append("cwd", cwd);
@@ -230,8 +226,17 @@ export async function exec_nonparam(
         body: formdata
     };
     //
+    //Constructt the correct path for the index file
+    //
+    //The default location of the index file
+    const default_path:string = '/schema/v/code/index.php'; 
+    //
+    //The correct path for the indexing file when we hae a current working
+    //directry
+    const path:string = cwd ? `${cwd}../../..${default_path}`: default_path;
+    //
     //Fetch and wait for the response, using the (shared) export file
-    const response = await fetch('/schema/v/code/index.php', init);
+    const response = await fetch(path, init);
     //
     //Get the text from the response. This can never fail
     const text = await response.text();
