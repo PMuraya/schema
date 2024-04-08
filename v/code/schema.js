@@ -1,5 +1,6 @@
 //Mechamism for schema to access the mutall library 
 import { view, mutall_error } from "./../../../outlook/v/code/view.js";
+import { exec } from "./../../../schema/v/code/server.js";
 //
 //Re-export mutall error (for backward compatibility)
 export { mutall_error };
@@ -192,6 +193,22 @@ export class database extends schema {
             return { name, value: name };
         });
         return roles;
+    }
+    //Returns a datanase if it exist; if it does not, create one
+    static async open_dbase(dbname) {
+        //
+        let dbase;
+        //
+        if (dbase = databases[dbname])
+            return dbase;
+        //
+        //Get the structure of the dbname
+        const Idbase = await exec('database', [dbname], 'export_structure', []);
+        //
+        //Construct a database
+        dbase = new database(Idbase);
+        //
+        return dbase;
     }
 }
 //An entity is a mutall object that models the table of a relational database

@@ -255,17 +255,17 @@ export class io extends view.view {
     //The column associated with this io. 
     col) {
         //
-        //Read only collumns will be tagged as such.
+        //Read only columns will be tagged as such.
         if (col.read_only !== undefined && col.read_only)
             return new readonly(anchor, { col });
         //
-        //Atted to the foreign and primary key columns
+        //Attend to the foreign and primary key columns
         if (col instanceof schema.primary)
             return new primary(anchor, { col });
         if (col instanceof schema.foreign)
             return new foreign(anchor, undefined, { col });
         //
-        //Attend the attributes
+        //Attend to the attributes
         //
         //A column is a checkbox if...
         if (
@@ -311,7 +311,7 @@ export class io extends view.view {
         //... its name matches one of the following ...
         ["website", "url", "webpage"].find(cname => cname === col.name)
             // 
-            //...or it's taged as url using the comment.
+            //...or it's tagged as url using the comment.
             || col.url !== undefined)
             return new url(anchor, { col });
         //
@@ -638,7 +638,7 @@ export class readonly extends io {
     //The read only values do not change.
     update_outputs() { }
 }
-//The foreign key io class supports input/output function for foreign key 
+//The foreign key io class supports the input/output function for foreign key 
 //attributes. It is designed to improve the user's experience of capturing 
 //foreign key data beyond what phpMyadmin does 
 export class foreign extends io {
