@@ -1135,10 +1135,7 @@
   "saruni": [
     "image_loader.ts: error TS2610: 'anchor' is defined as an accessor in class 'view', but is overridden here in 'path_source' as an instance property."
   ],
-  "savannah": [
-    "savannah.ts: error TS7016: Could not find a declaration file for module '../../../outlook/v/code/fluctuate.js'. 'D:/mutall_projects/outlook/v/code/fluctuate.js' implicitly has an 'any' type.",
-    "savannah.ts: error TS2554: Expected 1-2 arguments, but got 0."
-  ],
+  "savannah": [],
   "schema": [
     "app.ts: error TS2554: Expected 2-3 arguments, but got 1.",
     "crud.ts: error TS2345: Argument of type '\"load_user_inputs\"' is not assignable to parameter of type 'keyof questionnaire'.",
