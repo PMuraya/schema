@@ -938,6 +938,12 @@ namespace mutall\capture;
                     if (!isset($column->nearest)) throw new \Exception(
                         "The nearest artefact for column $column is not set yet. Check artedfact::save_foreigners()");
                     //
+                    //Skip a hierarchical (self-referencing) foreign key, e.g.,
+                    //assignment.parent in the tracker. Why: following it leads
+                    //back to an artefact of the same table, without end, and PHP
+                    //runs out of memory, e.g., when the tracker records a visit
+                    if ($column->source->is_hierarchical()) continue;
+                    //
                     yield from $column->nearest->yield_exps();
                 }    
             }
@@ -1390,6 +1396,10 @@ namespace mutall\capture;
                 //
                 //Parse the default value to get an expression.
                 $ans = $this->parse_default($this->source->default);
+                //
+                //Flag a scalar answer as a default value, so that an update does
+                //not overwrite real data with it, e.g., a node's start date
+                if ($ans instanceof scalar) $ans->is_default = true;
             }else {
                 //
                 //The attribute value is missing
@@ -1630,7 +1640,15 @@ namespace mutall\capture;
                 //a possibility worth considering in the next version
                 isset($this->exp) =>$this->exp->simplify(),
                 //
-                //If the answer of this nearest artefact is not set, then something is 
+                //If the column is hierarchical (self-referencing) and its nearest
+                //artefact has no answer, the parent is not part of this write,
+                //e.g., the parent of a tree view node when a visit is recorded.
+                //Return a null flagged as a default, so that an update skips it
+                //and the node keeps its real parent
+                !isset($this->nearest->pk()->answer)
+                    && $this->source->is_hierarchical() => new scalar(null, null, true),
+                //
+                //If the answer of this nearest artefact is not set, then something is
                 //wrong with the sorting order
                 !isset($this->nearest->pk()->answer) =>throw new \Exception(
                    "The sorting order for artefacts '$this->artefact' and '$this->nearest' seems to be wrong"),
@@ -2605,8 +2623,13 @@ class scandisk extends table{
         use \mutall\scalar_trait;
 
         //
+        //Whether this scalar comes from a default value rather than from data,
+        //e.g., the null parent of a tree view's root node. Why: an update skips
+        //such columns, so that saving a node does not wipe out its real values
+        public bool $is_default;
+        //
         //The type is particulary useful in insert and update operations
-        function __construct($value, $type = null) {
+        function __construct($value, $type = null, bool $is_default=false) {
             //
             //The data type of a scalar's value should be text, number or boolean. 
             //See PHP  definition of a scalar. Null is not a scalar; it is an object.
@@ -2622,6 +2645,7 @@ class scandisk extends table{
             //save the value
             $this->value = $value;
             $this->type = $type;
+            $this->is_default = $is_default;
             //
             parent::__construct();
         }
@@ -3074,12 +3098,9 @@ class scandisk extends table{
         //valid. Typically the result is a primary key value scalar, myerror
         function execute(): ans {
             //
-            //Collect the result for saving all the columns bound to this 
-            //statement that were truely saved.
-            $cols = array_filter(
-                    $this->columns,
-                    fn($col) => $col->answer instanceof scalar
-            );
+            //Collect the columns of this statement to be written, e.g., an
+            //update leaves out columns whose values are only defaults
+            $cols = $this->get_cols();
             //
             //Count the valid cases
             $all_valids = count($cols);
@@ -3131,8 +3152,18 @@ class scandisk extends table{
             //
             return $answer;
         }
+        //
+        //The columns of this statement to be written to the database, i.e.,
+        //those with valid (scalar) answers. Why a method: an update overrides
+        //it to leave out default values
+        function get_cols():array{
+            return array_filter(
+                $this->columns,
+                fn($col) => $col->answer instanceof scalar
+            );
+        }
 
-        //Handle the cases when there are no valid columns bound to 
+        //Handle the cases when there are no valid columns bound to
         //parameters of this statement.
         abstract function handle_empties(): ans;
 
@@ -3421,6 +3452,17 @@ class scandisk extends table{
         //
         //Indicates if this update is for cross members or not
         public bool $is_cross_member;
+        //
+        //
+        //The columns to update: those with valid answers that are not mere
+        //default values, e.g., recording a visit must not reset a tree view
+        //node's parent to null or its start date to today
+        function get_cols():array{
+            return array_filter(
+                parent::get_cols(),
+                fn($col) => !$col->answer->is_default
+            );
+        }
         //
         function __construct(artefact $artefact, bool $is_cross_member) {
             //
