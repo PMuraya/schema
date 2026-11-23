@@ -1619,14 +1619,10 @@
   "tracker": [],
   "uphill": [
     "../../../schema/v/code/mutall.ts: error TS2591: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig.",
-    "../../../schema/v/code/schema.ts: error TS2591: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig.",
-    "reconciler.ts: error TS2307: Cannot find module '../../../outlook/v/zone/zone.js' or its corresponding type declarations.",
-    "shares.ts: error TS2307: Cannot find module '../../../outlook/v/zone/zone.js' or its corresponding type declarations."
+    "../../../schema/v/code/schema.ts: error TS2591: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig."
   ],
   "urembo": [
     "../../../schema/v/code/mutall.ts: error TS2591: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig.",
-    "../../../schema/v/code/schema.ts: error TS2591: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig.",
-    "urembo.ts: error TS2307: Cannot find module '../../../outlook/v/zone/zone.js' or its corresponding type declarations.",
-    "urembo.ts: error TS2415: Class 'urembo' incorrectly extends base class 'view'."
+    "../../../schema/v/code/schema.ts: error TS2591: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig."
   ]
 }
