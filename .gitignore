@@ -13,3 +13,7 @@ v_*/
 v/code/config.php
 v/code/mutall_mailer.php
 v/mailer/mutall_mailer.php
+
+# Written by the server on every request
+v/code/post.json
+v/code/log.xml
