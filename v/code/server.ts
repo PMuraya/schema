@@ -1,11 +1,11 @@
+import {mutall} from "./mutall.js";
 //
 //Resolve the mutall error class, plus access to the application url
-import {mutall_error, schema} from "./schema.js";
+//import {mutall_error} from "./schema.js";
 // 
 //We need the library dts to support the parametarization of the 
 //sever methods 
 import * as library from "./library.js";
-
 //
 //Simplifies the windows equivalent fetch method with the following 
 //behaviour.
@@ -30,14 +30,14 @@ export async function exec<
     //should be a constructor
     $class1 extends classes[class_name],
     //
-    //In additin, class1 must satisfy a constructor type.
+    //In addition, class1 must satisfy a constructor type.
     //N.B. Interesection does not give us the correct behaviour.
     $class extends $class1 extends {new(...args:any):any} ? $class1 : never, 
     // 
     //Get thhe constructor parameters.
     cargs extends ConstructorParameters<$class>,
     //
-    //get teh constructed instance
+    //Get the constructed instance
     instance extends InstanceType<$class>,
     // 
     //The object method must be a string. Filter out the numbers
@@ -68,14 +68,11 @@ export async function exec<
         //
         Method_name: method_name,
         //
-        Margs: margs,
-        //
-        //The current working directory. Important for resolving relative paths
-        cwd?:string
+        Margs: margs
     ): Promise<$return> {
     //
     //Call the non parametric form of exec
-    return await exec_nonparam(Class_name, Method_name, Margs, Cargs, cwd);
+    return await exec_nonparam(Class_name, Method_name, Margs, Cargs);
  }
 
 
@@ -186,18 +183,18 @@ export async function exec_nonparam(
     //
     //If defined, this parameter represents the constructor arguements for the 
     //php class. It is undefined for static methods.
-    cargs:Array<any>|null=null,
-    //
-    //The current working directory
-    cwd?:string
+    cargs:Array<any>|null=null
  ): Promise<any>{
     //
     //Prepare to collect the data to send to the server
     const formdata = new FormData();
     //
+    //Get teh current working directory
+    const cwd:string = get_cwd();
+    //
     //Add the current working directory, if available. This will replace the
     //need for reading the app_url from a setup file
-    if (cwd) formdata.append("cwd", cwd);
+    formdata.append("cwd", cwd);
     //
     //Add to the form, the class to create objects on the server
     formdata.append('class', class_name);
@@ -226,14 +223,14 @@ export async function exec_nonparam(
         body: formdata
     };
     //
-    //Constructt the correct path for the index file
+    //Construct the correct path for the index file
     //
     //The default location of the index file
     const default_path:string = '/schema/v/code/index.php'; 
     //
-    //The correct path for the indexing file when we hae a current working
+    //The correct path for the indexing file when we have a current working
     //directry
-    const path:string = cwd ? `${cwd}../../..${default_path}`: default_path;
+    const path:string = `${cwd}/../../..${default_path}`;
     //
     //Fetch and wait for the response, using the (shared) export file
     const response = await fetch(path, init);
@@ -257,7 +254,7 @@ export async function exec_nonparam(
     //give clues to the error
     catch (ex) {
         //
-        throw new mutall_error(text);
+        throw new Error(text);
     }
     //
     //The json is valid.
@@ -269,6 +266,22 @@ export async function exec_nonparam(
     //must be an error message string
     const msg= <string>output.result;
     // 
-    //Report the error and log teh result. 
-    throw new mutall_error(msg, output.result);
+    //Report the error and log teh result.
+    // 
+    throw new Error(msg + ' ' + output.result); 
 }
+
+ //
+//Returns the current working directory
+function get_cwd(): string {
+        //
+        //Use the current window location to create a url. This is the location 
+        // from where the hml was lauched using a browser
+        const url = new URL(window.location.href);
+        //
+        //Extract the path
+        const path: string = url.pathname;
+        //
+        //Return path, excluding the last /
+        return path.substring(0, path.lastIndexOf('/'));
+    }

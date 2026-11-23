@@ -1,7 +1,4 @@
 //
-//Resolve the mutall error class, plus access to the application url
-import { mutall_error, schema } from "./schema.js";
-//
 //Simplifies the windows equivalent fetch method with the following 
 //behaviour.
 //If the fetch was successful, we return the result; otherwise the fetch 
@@ -17,13 +14,10 @@ Cargs,
 //
 Method_name, 
 //
-Margs, 
-//
-//The current working directory. Important for resolving relative paths
-cwd) {
+Margs) {
     //
     //Call the non parametric form of exec
-    return await exec_nonparam(Class_name, Method_name, Margs, Cargs, cwd);
+    return await exec_nonparam(Class_name, Method_name, Margs, Cargs);
 }
 //
 //Upload the given file to the server at the given folder. The return value is 
@@ -107,22 +101,17 @@ margs,
 //
 //If defined, this parameter represents the constructor arguements for the 
 //php class. It is undefined for static methods.
-cargs = null, 
-//
-//The current working directory
-cwd) {
+cargs = null) {
     //
     //Prepare to collect the data to send to the server
     const formdata = new FormData();
     //
-    //Add the application URL from the schema class. (See the new approach
-    //below)
-    formdata.append("url", schema.app_url);
+    //Get teh current working directory
+    const cwd = get_cwd();
     //
     //Add the current working directory, if available. This will replace the
     //need for reading the app_url from a setup file
-    if (cwd)
-        formdata.append("cwd", cwd);
+    formdata.append("cwd", cwd);
     //
     //Add to the form, the class to create objects on the server
     formdata.append('class', class_name);
@@ -151,8 +140,17 @@ cwd) {
         body: formdata
     };
     //
+    //Construct the correct path for the index file
+    //
+    //The default location of the index file
+    const default_path = '/schema/v/code/index.php';
+    //
+    //The correct path for the indexing file when we have a current working
+    //directry
+    const path = `${cwd}/../../..${default_path}`;
+    //
     //Fetch and wait for the response, using the (shared) export file
-    const response = await fetch('/schema/v/code/index.php', init);
+    const response = await fetch(path, init);
     //
     //Get the text from the response. This can never fail
     const text = await response.text();
@@ -173,7 +171,7 @@ cwd) {
     //give clues to the error
     catch (ex) {
         //
-        throw new mutall_error(text);
+        throw new Error(text);
     }
     //
     //The json is valid.
@@ -186,6 +184,21 @@ cwd) {
     //must be an error message string
     const msg = output.result;
     // 
-    //Report the error and log teh result. 
-    throw new mutall_error(msg, output.result);
+    //Report the error and log teh result.
+    // 
+    throw new Error(msg + ' ' + output.result);
+}
+//
+//Returns the current working directory
+function get_cwd() {
+    //
+    //Use the current window location to create a url. This is the location 
+    // from where the hml was lauched using a browser
+    const url = new URL(window.location.href);
+    //
+    //Extract the path
+    const path = url.pathname;
+    //
+    //Return path, excluding the last /
+    return path.substring(0, path.lastIndexOf('/'));
 }

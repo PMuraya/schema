@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Document</title>
+        <link rel="stylesheet" href="io.css" />
+        <script type="module">
+            //
+            //Test out the input io. Input io is the most common io of all
+            import {textarea} from './io.js';
+            //
+            //Get the proxy element that we represents this io. We can use this fact
+            //to look up this proxy in the io.collection
+            const proxy = window.document.getElementById('test');
+            //
+            //Create a textarea io element, with no parent
+            const io = new textarea(proxy, undefined, {mode:'edit'});
+            //
+            //Set the input text
+            io.value = `Testing, testing testing`
+        </script>
+    </head>
+    <body>
+        <div id="test">
+        </div>
+    </body>
+</html>

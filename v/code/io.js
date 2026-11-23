@@ -1,9 +1,5 @@
-//
-//Resolve the schema classes, viz.:database, columns, mutall e.t.c. 
-import * as schema from "../../../schema/v/code/schema.js";
-//
-//Added to allow access to a view
-import * as view from "../../../outlook/v/code/view.js";
+import { mutall_error, foreign as schema_foreign, view, } from "./schema.js";
+import { editor } from "../../../schema/v/zone/zone.js";
 //
 //Why this class? The original motivation resulted from the Theme class becoming 
 //too large; the io class was conceived in an attempt to offload certain 'related'
@@ -15,63 +11,172 @@ import * as view from "../../../outlook/v/code/view.js";
 //using radio buttons, a summary/detail arrangement where futher input details
 //become available when necessay (see the fluctuate concept)
 //-linking forms  to a database via the datanase::column interface
-export class io extends view.view {
-    anchor;
+export class io extends view {
+    __proxy;
     io_type;
-    options;
     // 
-    //This span tag is for displaying this io's content in normal mode 
+    //This span tag is for displaying this io's content in normal, i.e., non-edit
+    //mode 
     output;
     //
-    //In a complex io, i.e,, one which as more input element, the proxy is an
-    //HTML input element that receives the listerner events on behalf of the 
-    //others. See the use case in automatic saving of data onblur event 
-    //(under tabulation) 
-    get proxy() {
-        //
-        //In complex ios it is not clear which of the multiple inpus is the most
-        //suitable to be  the represantive input. In this case we return undefined
-        //(rather than throw an exception)
-        return undefined;
-    }
-    ;
-    // 
-    //Dictionary of looking up ios using the anchoring HTML element.
+    //Dictionary for looking up ios using the proxying HTML element.
     static collection = new Map();
     //
-    //To support value restoration, save the orignal one here.
+    //To support value restoration, save the original one here.
     original_value;
+    //
+    //The html element that wraps all the other html elements that makeup this io
+    get proxy() { return this.__proxy; }
     //
     constructor(
     //
     //The parent element of this io, e.g., the td of a tabular layout.
-    anchor, 
+    __proxy, 
     //
     io_type, 
+    //
+    parent, 
     //
     //Options for controlling the io behaviour
     options) {
         //Initialize the parent view
-        super();
-        this.anchor = anchor;
+        super(parent, options);
+        this.__proxy = __proxy;
         this.io_type = io_type;
-        this.options = options;
+        //
+        //For debugging/research only 
+        //const test = new CSSStyleDeclaration();
+        //test.width='50ch';
         // 
         //Set the ouput span element
-        this.output = this.create_element("span", anchor.element, { className: "normal" });
+        this.output = this.create_element("span", this.proxy, { className: "normal" /*, style:test*/ });
         //
         //Once an io is created, update the global dictionary for associating 
         //io's with their  corresponding tds
-        io.collection.set(anchor.element, this);
+        io.collection.set(this.proxy, this);
     }
-    //Transfer focus to the key input element of this io. By default, this does 
+    //Redefine the searching of options to include those of io
+    search_option(key) {
+        //
+        return super.search_option(key);
+    }
+    //Deduce the io from the given database column  
+    static deduce_io(
+    // 
+    //The parent element and view where this io is to be proxyed. 
+    proxy, 
+    // 
+    //The database column to be used for deriving the io  
+    col, 
+    //
+    //The parent view allows an io to take part in the view hierarchy
+    parent, 
+    //
+    myoptions) {
+        //
+        //Add the column to the available options
+        const options = { ...myoptions, col };
+        //
+        //A read only column will produce a matching 
+        if (col.read_only)
+            return new readonly(proxy, parent, options);
+        //
+        //Attend to the foreign and primary key columns
+        //
+        //The earlier version of primary io was designed for outputing entities
+        //in a friendly way; for the tabulation work, we need the io to be a 
+        //read-only. I dont know how to recconcile the 2 views, but for now, let 
+        //it readonly. I have reverted back to the earlier approach: 
+        if (col instanceof primary)
+            return new primary(proxy, undefined, undefined, parent, options);
+        //
+        //Foreign key columns have a matching io
+        if (col instanceof schema_foreign)
+            return new foreign_io(proxy, col, parent, options);
+        //
+        //Attend to the attributes
+        //
+        //A column is a checkbox if...
+        if (
+        //
+        //... its name is prefixed by 'is_'....
+        col.name.startsWith('is_')
+            // 
+            //...or its datatype is a tinyint.. 
+            || col.data_type === "tinyint"
+            //
+            //...or the field length is 1 character long
+            || col.length === 1)
+            return new checkbox(proxy, parent, options);
+        //
+        //If the length is more than 100 characters, then assume it is a textarea
+        if (col.length >= 100)
+            return new textarea(proxy, undefined, parent, options);
+        //
+        //If the column name is 'description', then its a text area
+        if (col.name === 'description')
+            return new textarea(proxy, undefined, parent, options);
+        //
+        //Timestamps should rendere as read-only inputs, so that users are not 
+        //tempted to change them
+        if (col.type === "timestamp")
+            return new readonly(proxy, parent, options);
+        //
+        //Time datatypes will be returned as dates.
+        if (["date", "time", "datetime"]
+            .find(dtype => dtype === col.data_type))
+            return new input(proxy, "date", parent, options);
+        //
+        //The datatypes bearing the following names should be presented as images
+        // 
+        //Images and files are assumed  to be already saved on the 
+        //remote serve.
+        if (["logo", "picture", "profile", "image", "photo"]
+            .find(cname => cname === col.name))
+            return new file(proxy, "image", parent, options);
+        //
+        //If a column is suggested in a way that it suggestes a file, then create 
+        //a file object
+        if (col.name === "filename" || col.name === "file")
+            return new file(proxy, "file", parent, options);
+        //
+        //URL
+        //A column is a url if...
+        if (
+        // 
+        //... its name matches one of the following ...
+        ["website", "url", "webpage"].find(cname => cname === col.name))
+            return new url(proxy, parent, options);
+        //
+        //SELECT 
+        //The io type is select if the select propety is set at the column level
+        //(in the column's comment). 
+        //Select requires column to access the multiple choices.
+        if (col.data_type == "enum")
+            return new select(proxy, parent, options);
+        //
+        //String datatypes will be returned as normal input text. The size of the
+        //text is important
+        if (["varchar", "text"]
+            .find(dtype => dtype === col.data_type))
+            return new input(proxy, { type: "text" }, parent, options);
+        //        
+        if (["float", "double", "int", "decimal", "serial", "bit", "mediumInt", "real"]
+            .find(dtype => dtype === col.data_type))
+            return new input(proxy, "number", parent, options);
+        // 
+        //The default io type is read only 
+        return new readonly(proxy, parent, options);
+    }
+    //            
+    //Transfer focus to the key input element of this  By default, this does 
     //nothing. It is useful for real, i.e., non-abstract, user inputs
     focus() { }
     ;
     // 
-    //Returns the document to which the anchor is attached;
+    //Returns the document to which the proxy is attached;
     get document() {
-        return this.anchor.element.ownerDocument;
+        return this.proxy.ownerDocument;
     }
     //
     //Restore the original value
@@ -79,40 +184,40 @@ export class io extends view.view {
         //
         //Restore the original value. It must be set. It is an error if it not
         if (this.original_value === undefined)
-            throw new schema.mutall_error(`The original value of this io is not set`);
+            throw new mutall_error(`The original value of this io is not set`);
         //
         //Re-set the value to the original one.    
         this.value = this.original_value;
     }
     //
-    //This method is called to mark this io's anchor (td) and its associated 
+    //This method is called to mark this io's proxy (td) and its associated 
     //primary key td as edited. This is important for selecting the tds that 
     //should be considered for saving.
     //It also ensures that the io's input values are transferred to the output
     //tag to be visible to the user in the io's fashion
     mark_as_edited() {
         //
-        //Mark the anchor of this io as edited
-        this.anchor.element.classList.add("edited");
+        //Mark the proxy of this io as edited
+        this.proxy.classList.add("edited");
         //
         //Get primary key td (of the row that contains 
         //this td) and mark it as edited. It is the first td in the table row
-        //than contains this io's anchor
-        const pri = this.anchor.element.parentElement.children[0];
+        //than contains this io's proxy
+        const pri = this.proxy.parentElement.children[0];
         pri.classList.add("edited");
         // 
         //Update the outputs of the io associated with the td
         //
-        //Use the dictionary to get io that matches this anchor
-        const Io = io.collection.get(this.anchor.element);
+        //Use the dictionary to get io that matches this proxy
+        const Io = io.collection.get(this.proxy);
         //
-        //Its an error if there is no io associated with this anchor
+        //Its an error if there is no io associated with this proxy
         if (Io === undefined) {
-            throw new schema.mutall_error(`No io found at ${String(Io)}`);
+            throw new mutall_error(`No io found at ${String(Io)}`);
         }
         //
         //Do the transfer to update inputs
-        Io.update_outputs();
+        this.update_outputs();
     }
     // 
     //A helper function for creating and showing labeled inputs element.
@@ -124,9 +229,9 @@ export class io extends view.view {
     //Child elements of the label
     ...elements) {
         // 
-        //Create the label and attach it to the anchor.
+        //Create the label and attach it to the proxy.
         const Label = this.document.createElement("label");
-        this.anchor.element.appendChild(Label);
+        this.proxy.appendChild(Label);
         // 
         //Create a text node if necessary and attach it to the label.
         const header = text instanceof HTMLElement
@@ -141,7 +246,15 @@ export class io extends view.view {
     //
     //Setting and getting io values rely on the input's value 
     get value() {
-        return this.input_value;
+        //
+        //Get the raw value
+        const raw = this.input_value;
+        //
+        //If the raw value is an empty string, then return a null
+        if (raw === '')
+            return null;
+        else
+            return raw;
     }
     set value(v) {
         //
@@ -163,21 +276,23 @@ export class io extends view.view {
     //
     //Create an io instance using the optional io type. If the io type is not 
     //given, deduce it from the database column's data type.
-    static create_io(
+    static async create_io(
     // 
-    //The parent of the input/output elements of this io. 
-    anchor, 
+    //The parent of the input/output elements of this  
+    proxy, 
     //
-    //The type of io. If available, we use it to define the io; if not we 
+    //The type of  If available, we use it to define the io; if not we 
     //deduce it from the column
     type, 
+    //
+    parent, 
     // 
-    //The column associated with this io, if availab,e. 
+    //The column associated with this io, if available. 
     options) {
         //
         //We must be able to define the io type (or an actual io) from either
         //the type or the column.
-        const result = io.get_io_type(anchor, type, options);
+        const result = io.get_io_type(proxy, options, parent, type);
         //
         //If the result is an io, return it
         if (result instanceof io)
@@ -189,149 +304,72 @@ export class io extends view.view {
             //For simple io types that use the standard HTML input element...
             case 'date':
             case 'number':
-            case 'email': return new input(result, anchor, options);
+            case 'email': return new input(proxy, result, parent, options);
             //
             //For the more sophisticated io types....
             //
             //A single checkbox used for representing a boolean io
-            case 'checkbox': return new checkbox(anchor, options);
+            case 'checkbox': return new checkbox(proxy, parent, options);
             //
             //Single or multiple choices implemented as a set of radio or 
             //checkbox inputs
-            case 'checkboxes': return new choices(anchor, 'multiple', options);
-            case 'radios': return new choices(anchor, 'single', options);
+            case 'checkboxes': return new choices(proxy, 'multiple', parent, options);
+            case 'radios': return new choices(proxy, 'single', parent, options);
             //
             //Inputs collected using a textaera element
-            case 'textarea': return new textarea(anchor, undefined, options);
+            case 'textarea': return new textarea(proxy, undefined, parent, options);
             //
             //Read only fields
-            case 'read_only': return new readonly(anchor, options);
+            case 'read_only': return new readonly(proxy, parent, options);
             //
-            //Take care of the text with size specifications
+            //Working with images
+            case 'image': return new image(proxy, parent, options);
+            //
+            //Take care of the more complex specs, the future of io
             default:
                 if (
                 //Text io are specified as an object...
                 typeof result === "object"
                     //
                     //...that has a type field....
-                    && result.type !== undefined
-                    //
-                    //...whose value is 'text'
-                    && result.type === 'text') {
-                    //
-                    //Destructure the result to data type and size
-                    const { type, size } = result;
-                    //
-                    return new input({ type, size }, anchor, options);
+                    && result.type !== undefined) {
+                    switch (result.type) {
+                        case 'text':
+                            //
+                            //Destructure the result to data type and size
+                            const { type, size } = result;
+                            //
+                            return new input(proxy, { type, size }, parent, options);
+                        case 'primary': {
+                            return new primary(proxy, result?.show_values, result?.button, parent, options);
+                        }
+                        //
+                        case 'radio': {
+                            return new radio(result.name, result.checked, proxy, parent, options);
+                        }
+                    }
                 }
+                //
+                //This io specification is not handled
                 else {
-                    //
-                    //This io specification is not handled
-                    throw new schema.mutall_error(`This io_type '${result}' is not handled`);
+                    throw new mutall_error(`This io_type '${result}' is not handled`);
                 }
         }
     }
     //Returns an io or its type. If both the type and column are define, the
     //type takes precedence. It is an error if  neither type nor colum is defined
-    static get_io_type(anchor, type, options) {
+    static get_io_type(proxy, options, parent, type) {
         //
         //If the type is defined, return it
-        if (type !== undefined)
+        if (type)
             return type;
         //
         //If the database column is known, deduce the io type from it
-        if (options?.col !== undefined)
-            return io.deduce_io(anchor, options?.col);
+        if (options?.col)
+            return io.deduce_io(proxy, options.col, parent, options);
         //
         //Neither the col nor the type is defined: it must be an error
-        throw new schema.mutall_error(`Neither the io_type nor the dabase colum is defined `);
-    }
-    //Deduce and create an io from the given databse column. 
-    static deduce_io(
-    // 
-    //The parent of the input/output elements of this io. 
-    anchor, 
-    // 
-    //The column associated with this io. 
-    col) {
-        //
-        //Read only columns will be tagged as such.
-        if (col.read_only !== undefined && col.read_only)
-            return new readonly(anchor, { col });
-        //
-        //Attend to the foreign and primary key columns
-        if (col instanceof schema.primary)
-            return new primary(anchor, { col });
-        if (col instanceof schema.foreign)
-            return new foreign(anchor, undefined, { col });
-        //
-        //Attend to the attributes
-        //
-        //A column is a checkbox if...
-        if (
-        //
-        //... its name prefixed by 'is_'....
-        col.name.startsWith('is_')
-            // 
-            //...or its datatype is a tinyint.. 
-            || col.data_type === "tinyint"
-            //
-            //...or the field length is 1 character long
-            || col.length === 1)
-            return new checkbox(anchor, { col });
-        //
-        //If the length is more than 100 characters, then assume it is a textarea
-        if (col.length > 100)
-            return new textarea(anchor, undefined, { col });
-        //
-        //If the column name is 'description', then its a text area
-        if (col.name === 'description')
-            return new textarea(anchor, undefined, { col });
-        //
-        //Time datatypes will be returned as dates.
-        if (["timestamp", "date", "time", "datetime"]
-            .find(dtype => dtype === col.data_type))
-            return new input("date", anchor, { col });
-        //
-        //The datatypes bearing the following names should be presented as images
-        // 
-        //Images and files are assumed  to be already saved on the 
-        //remote serve.
-        if (["logo", "picture", "profile", "image", "photo"]
-            .find(cname => cname === col.name))
-            return new file(anchor, "image", { col });
-        //
-        if (col.name === ("filename" || "file"))
-            return new file(anchor, "file", { col });
-        //
-        //URL
-        //A column is a url if...
-        if (
-        // 
-        //... its name matches one of the following ...
-        ["website", "url", "webpage"].find(cname => cname === col.name)
-            // 
-            //...or it's tagged as url using the comment.
-            || col.url !== undefined)
-            return new url(anchor, { col });
-        //
-        //SELECT 
-        //The io type is select if the select propety is set at the column level
-        //(in the column's comment). 
-        //Select requires column to access the multiple choices.
-        if (col.data_type == "enum")
-            return new select(anchor, { col });
-        //
-        //String datatypes will be returned as normal text, otherwise as numbers.
-        if (["varchar", "text"]
-            .find(dtype => dtype === col.data_type))
-            return new input({ type: "text" }, anchor, { col });
-        if (["float", "double", "int", "decimal", "serial", "bit", "mediumInt", "real"]
-            .find(dtype => dtype === col.data_type))
-            return new input("number", anchor, { col });
-        // 
-        //The default io type is read only 
-        return new readonly(anchor, { col });
+        throw new mutall_error(`Neither the io_type nor the dabase column is defined `);
     }
     //Use the io collection to lookup the io associated with the given
     //html element (yypically a td). There must be one.
@@ -342,13 +380,13 @@ export class io extends view.view {
         //
         //The io must be defined
         if (Io === undefined)
-            throw new schema.mutall_error(`No io found for this anchoring element`);
+            throw new mutall_error(`No io found for this proxying element`);
         //
         //Return the io
         return Io;
     }
     //
-    //Returns the label layout for this io value. See the questiionnaire 
+    //Returns the label layout for this io value. See the questionnaire 
     //interface for label and table layouts. By default, the alias is empty
     get_label_layout(alias = []) {
         //
@@ -360,9 +398,9 @@ export class io extends view.view {
         //
         //The column must be defined
         if (col === undefined)
-            throw new schema.mutall_error('No column (col) property option is found for this io');
+            throw new mutall_error('No column (col) property option is found for this io');
         //
-        //The database column name associate with this io. It must exist
+        //The database column name associate with this  It must exist
         const cname = col.name;
         //
         //The name of the database entity in which the col is found
@@ -377,7 +415,7 @@ export class io extends view.view {
     //Check if an io's value is valid or not. If not, report it as close as 
     //possible to its origin; otherwise add it to a report tag if any. If there 
     //is no report tag, alert the user. Finally return its value. 
-    check() {
+    check_input() {
         //
         //Get the io's value
         const value = this.value;
@@ -387,7 +425,7 @@ export class io extends view.view {
         const is_required = 
         //
         //If the data-optional attribute is available...
-        'data-optional' in this.anchor.element.dataset
+        'data-optional' in this.proxy.dataset
             //
             //..then require is false; otherwise it is true
             ? false : true;
@@ -422,7 +460,7 @@ export class io extends view.view {
         let id;
         //
         //Get and return the io's id, if it is present
-        if ((id = this.anchor.element.id) !== null)
+        if ((id = this.proxy.id) !== null)
             return id;
         //
         //get the column associated with this io
@@ -435,15 +473,15 @@ export class io extends view.view {
         //Formulate the id by joining ename to cname;
         return `${col.entity.name}_${col.name}`;
     }
-    //Returns the error notification tag for this io. There must be one
+    //Returns the error notification tag for this  There must be one
     get error() {
         //
         //Get any error tag hat is a descendant of this element's io
-        const tag = this.anchor.element.querySelector('.error');
+        const tag = this.proxy.querySelector('.error');
         //
         //If not  found, throw an excepetion
         if (tag === null)
-            throw new schema.mutall_error(`Cannot fine the error reporting tag for this io`, this);
+            throw new mutall_error(`Cannot fine the error reporting tag for this io`, this);
         //
         return tag;
     }
@@ -453,34 +491,32 @@ export class io extends view.view {
 //obtained from column type definition. 
 export class select extends io {
     //
-    //Save the value from the database since we are unable to set it at the 
-    //selected option in the select tag.
-    value_str;
-    //
     //The selector element.
     input;
     //
-    //The input element is the proxy for this io
-    get proxy() { return this.input; }
+    //The input element used for listening to the onblur and onfocus 
+    //event for this io
+    get listeners() { return [this.input]; }
     // 
-    constructor(anchor, 
+    constructor(proxy, 
     // 
     //The source of our selector choices 
-    options) {
-        super(anchor, 'select', options);
+    parent, options) {
+        super(proxy, 'select', parent, options);
         // 
         //Set the input select element 
-        this.input = this.create_element("select", anchor.element, {
+        this.input = this.create_element("select", this.proxy, {
             className: "edit",
             //
-            //When the input chamges, then mark the current anchor(td) as edited
+            //When the input changes, then mark the current proxy (td) as edited
             onchange: () => this.mark_as_edited()
         });
         //
-        //Get the selection choices (in which case a column must be somewhat specified)
+        //Get the selection choices (in which case a column must be somewhat 
+        //specified)
         const col = options?.col;
         if (!col)
-            throw new schema.mutall_error(`No choices found for this selector`);
+            throw new mutall_error(`No choices found for this selector`);
         //
         //Get the choices from the column attribute.
         const choices = this.get_choices(col.type);
@@ -492,7 +528,7 @@ export class select extends io {
     focus() { this.input.focus(); }
     //
     //Extract the choices found in a column type.
-    //The choices have a format similar to:- "enum(a, b, c, d)" and we are 
+    //The choices have a format similar to:- "enum('a', 'b', 'c', 'd')" and we are 
     //interested in the array ["a","b","c","d"]
     get_choices(choices) {
         //
@@ -502,8 +538,14 @@ export class select extends io {
         //Remove the last bracket.
         const str2 = str1.substring(0, str1.length - 1);
         //
+        //Remove the single quetes
+        const str3 = str2.replace(/'/g, '');
+        //
         //Use the comma to split the remaining string into an array.
-        return str2.split(",");
+        const strs = str3.split(",");
+        //
+        //Trim the result
+        return strs.map(str => str.trim());
     }
     //
     //The value of a select io is the value of the selected option 
@@ -512,9 +554,6 @@ export class select extends io {
         //
         //Get the option about to be set.
         this.input.value = String(i);
-        //
-        //
-        this.value_str = String(i);
     }
     // 
     //The displayed output of a select is the text content 
@@ -522,11 +561,11 @@ export class select extends io {
     update_outputs() {
         // 
         //Transfer the input value to the output.
-        this.output.textContent = this.value_str;
+        this.output.textContent = this.input.value;
     }
 }
 // 
-//This io class models an anchor tag.
+//This io class models an proxy tag.
 export class url extends io {
     //
     //The output is an anchor tag overides the span output.
@@ -535,30 +574,30 @@ export class url extends io {
     //The input for the address(href)
     href;
     // 
-    //The friendly component of an anchor tag
+    //The friendly component of an proxy tag
     text;
     //
     //The text element is the proxy for this io
-    get proxy() { return this.text; }
+    get listeners() { return [this.text]; }
     // 
-    constructor(anchor, options) {
-        super(anchor, 'url', options);
+    constructor(proxy, parent, options) {
+        super(proxy, 'url', parent, options);
         //
-        this.output = this.create_element(`a`, anchor.element, { className: "normal" });
+        this.output = this.create_element(`a`, this.proxy, { className: "normal" });
         // 
         //Create a the url label 
-        const url_label = this.create_element(`label`, anchor.element, { className: "edit", textContent: "Url Address: " });
+        const url_label = this.create_element(`label`, this.proxy, { className: "edit", textContent: "Url Address: " });
         // 
         //Attach the url input tag to the label
         this.href = this.create_element(`input`, url_label, {
             type: "url",
             //
-            //When the input chamges, then mark the current anchor(td) as edited
+            //When the input chamges, then mark the current proxy(td) as edited
             onchange: () => this.mark_as_edited()
         });
         // 
         //Create a text label
-        const text_label = this.create_element(`label`, anchor.element, {
+        const text_label = this.create_element(`label`, this.proxy, {
             className: "edit", textContent: "Url Text: "
         });
         // 
@@ -592,7 +631,7 @@ export class url extends io {
     }
     // 
     //Updating the url involves transfering values from the
-    //input tags to the anchor tags.
+    //input tags to the proxy tags.
     update_outputs() {
         this.output.href = this.href.value;
         this.output.textContent = this.text.value;
@@ -611,19 +650,79 @@ export class url extends io {
     }
 }
 //
+//The duo checkbox io is used for capturing 2 values: true or false
+export class checkbox extends io {
+    //
+    //The output checkbox that is shown as disabled
+    output;
+    //
+    //The input checkbox 
+    input;
+    //
+    //The input element is the proxy for this io
+    get listeners() { return [this.input]; }
+    //
+    constructor(proxy, parent, options) {
+        super(proxy, 'checkbox', parent, options);
+        //
+        //The nomal mode for this io is the same as the edit.
+        //The difference is that the output element is disabled
+        this.output = this.create_element(`input`, this.proxy, {
+            type: "checkbox",
+            disabled: true,
+            className: "normal"
+        });
+        // 
+        //This checkbox is used for capturing inputs
+        this.input = this.create_element(`input`, this.proxy, {
+            //
+            type: "checkbox",
+            //
+            //This checkbox is used for recording non-null values
+            className: "edit value",
+            //    
+            //Mark the parent td as edited if the input checkbox is clicked on
+            onclick: () => this.mark_as_edited()
+        });
+    }
+    // 
+    //The check boxes have no particular show requirements
+    show() { }
+    //Transfer focus to this io
+    focus() { this.input.focus(); }
+    //
+    //The value (fit for writing to a database) of a check box is the 
+    //checked status of the input.
+    get input_value() {
+        return this.input.checked ? 1 : 0;
+    }
+    //
+    //If the input is true, then the radio is checked; otherwise it is not
+    set input_value(i) {
+        this.input.checked = Boolean(i);
+    }
+    //
+    //Update outputs from inputs.
+    update_outputs() {
+        //
+        this.output.checked = this.input.checked;
+    }
+}
+//
 //Read only class represents an io that is designed not  
 //to be edited by the user directly, e.g., KIMOTHO'S 
 //real estate, time_stamps, etc.
 export class readonly extends io {
     //
-    // The place holder for the read only value 
-    output;
+    //A read-only by defineition has no element that can lose focus
+    get listeners() { return []; }
+    ;
     // 
-    constructor(anchor, options) {
-        super(anchor, 'read_only', options);
+    constructor(proxy, parent, options) {
+        super(proxy, 'read_only', parent, options);
         // 
         //Read only cells will be specially formated 
-        this.output = this.create_element(`span`, anchor.element, { className: "read_only" });
+        this.output = this.create_element(`span`, this.proxy, { className: "read_only" });
     }
     // 
     //The read-only value come from the output tag 
@@ -638,108 +737,6 @@ export class readonly extends io {
     //The read only values do not change.
     update_outputs() { }
 }
-//The foreign key io class supports the input/output function for foreign key 
-//attributes. It is designed to improve the user's experience of capturing 
-//foreign key data beyond what phpMyadmin does 
-export class foreign extends io {
-    use_explorer;
-    //
-    //The span tag that displays the friendly component of a foreign key
-    friendly;
-    //
-    //The button used for evoking foreign key edit, i.e., reviewing and updating
-    button;
-    //
-    //
-    //The button element is the proxy for this io
-    get proxy() { return this.button; }
-    //
-    //The button of a foreign key is the ma
-    //
-    //The constructor includes the element to anchor this io. Redclare the column
-    //as public so that its a much richer type than the  io being extended
-    constructor(
-    //
-    //The parent of the html elements that make up this io  
-    anchor, 
-    //
-    //Previous use of a foreign key did not require explorer. Hence the 
-    //default value 
-    use_explorer = false, 
-    //
-    options) {
-        super(anchor, 'foreign', options);
-        this.use_explorer = use_explorer;
-        //
-        //Show the friendly name in a span tag. Note, the friendly class name
-        //needed to allow us to identity this button, among others. Normal 
-        //implies that this tag will be displayed not in the edit mode but in
-        //the normal one 
-        this.friendly = this.create_element(`span`, anchor.element, { className: "normal friendly" });
-        //
-        //Add to this foreign io, a button for initiating editing.
-        this.button = this.create_element(`input`, anchor.element, {
-            type: "button",
-            //
-            //This button should be visible only in edit mode and its locally
-            //identified by the name 'button'if need be
-            className: "edit button",
-            //
-            //Add the listener for initiating the editing operation using either
-            //the modern explorer or the earlier crud.page.
-            onclick: async (evt) => {
-                alert('Not implemented');
-            }
-        });
-    }
-    //Transfer focus to this io
-    focus() { this.button.focus(); }
-    //Setting the value of a foreign key attribute.
-    set input_value(i) {
-        //
-        //Ignore the input if it is a null
-        if (i === null)
-            return;
-        //
-        //The input must be a simple json string
-        if (typeof i !== "string")
-            throw new schema.mutall_error(`The input to foreign key '${i}' is expected to a json string. '${typeof i}' was found`);
-        //
-        //Destructure the foreign key value to access the 2 components. 
-        const [pk, friend] = JSON.parse(i);
-        // 
-        //Verify that the primary and friendly keys are defined
-        if (pk === undefined || friend === undefined)
-            throw new schema.mutall_error(`The foreign key json string '${i}' is not formatted as a [pk. friend pair]`);
-        // 
-        //The button's value is the friendly component
-        this.button.value = friend;
-        //
-        //Save the primary key value in the buttons's pk attribute
-        this.button.setAttribute("pk", pk);
-    }
-    //Get the value of a foreign key attribute from its pk attribute
-    //(See above how the value is set)
-    get input_value() {
-        //
-        //The value of a foreign key is the value if the primary key attribute
-        return this.button.getAttribute("pk");
-    }
-    //
-    //Transfer the primary key and its friend from the input button to the
-    //friendly span tag
-    update_outputs() {
-        //
-        //Get the primary key
-        const pk = this.button.getAttribute("pk");
-        //
-        //Get the friendly component
-        const friend = this.button.value;
-        // 
-        //The full friendly name is valid only when there is a primary key.
-        this.friendly.textContent = pk === null ? "" : `${pk}-${friend}`;
-    }
-}
 //The class of ios based on the simple input elemnt. 
 export class input extends io {
     input_type;
@@ -748,38 +745,101 @@ export class input extends io {
     input;
     //
     //The input element is the proxy
-    get proxy() { return this.input; }
+    get listeners() { return [this.input]; }
     //
     constructor(
+    //
+    //The proxy/parent of this element, e.g., td for tabular layout
+    proxy, 
     //
     //The type of the input, e.g., text, number, date, etc.
     input_type, 
     //
-    //The anchor/parent of this element, e.g., td for tabular layout
-    anchor, 
-    //
-    //The database column assocuated with this io, if available
-    options) {
+    //The database column and other options associated with this io, if available
+    parent, options) {
         //
         //The 'element input type' of an 'input io' is the same as that
         //of the input tag
-        super(anchor, input_type, options);
+        super(proxy, input_type, parent, options);
         this.input_type = input_type;
         //
         //Compile the input tag
-        this.input = this.create_element("input", anchor.element, {
+        this.input = this.create_element("input", this.proxy, {
             type: this.to_string(input_type),
             //
             //In edit mode, this will be visible
             className: "edit",
             onchange: () => this.mark_as_edited(),
-            //
-            //Set size of typing space in pixels
-            size: typeof input_type === 'object' ? input_type.size : undefined,
-            //
-            //Set the maximum length, for texts only
-            maxlength: typeof input_type === 'object' ? input_type.maxlength : undefined
         });
+        //
+        //Set the input size and maxlen if they are defined
+        //
+        //Let x be a number to work with
+        let x;
+        //
+        //Set size of typing space in characters if its defined
+        if (x = this.get_size())
+            this.input.size = x;
+        //
+        //Set the maximum length of characters that you can type in an input (if
+        //it is defined)
+        if (x = this.get_maxlength())
+            this.input.maxLength = x;
+    }
+    ///
+    // Determine the visible character width (`size`) of an input field.
+    //
+    // Priority of selection:
+    // 1. If the user explicitly sets a preferred size (`size` option), use it.
+    // 2. Otherwise, if the input's `maxlength` is defined and less than 50, use it.
+    // 3. Default to 50 characters if neither is available.
+    //
+    // When both `size` and `maxlength` are available, the smallest of the three
+    // values (user size, maxlength, 50) is returned.
+    get_size() {
+        //
+        // Try to get the user-defined size from the view hierarchy.
+        const user_len = this.search_option('size');
+        //
+        // Get the `maxlength` attribute of the input, if any.
+        const maxlen = this.get_maxlength();
+        //
+        // Default visible width of an input field.
+        const default_size = 50;
+        //
+        // If both `user_len` and `maxlen` are defined, use the smallest among 
+        // them and 50.
+        if (user_len && maxlen)
+            return Math.min(user_len, maxlen, default_size);
+        //
+        // Use the user-defined size if available.
+        if (user_len)
+            return user_len;
+        //
+        // If only `maxlength` is available, use the smaller between it and 50.
+        if (maxlen)
+            return Math.min(maxlen, default_size);
+        //
+        // Fall back to the default size.
+        return default_size;
+    }
+    //Returns the maximumn number of characters that you can type. This is
+    //designed to match the requirements of a database column
+    get_maxlength() {
+        //
+        //Search for a column in the options, returning its length if found.
+        //NB. You cannog override the database column size
+        if (this.options?.col)
+            return this.options.col.length;
+        //
+        //If the maximumn number of characters is provided somewhere in the view
+        //hierarchy, then respect it
+        const len = this.search_option('maxlength');
+        if (len !== undefined)
+            return len;
+        //
+        //Use the size as the maxlen, if provided
+        return this.search_option('size');
     }
     //Transfer focus to this io
     focus() { this.input.focus(); }
@@ -796,15 +856,26 @@ export class input extends io {
         //
         //Any other input type object represents a type that must have been
         //forgoten
-        throw new schema.mutall_error(`Input type ${String(type)} is not known`);
+        throw new mutall_error(`Input type ${String(type)} is not known`);
     }
     //
-    //Setting and getting input values
-    get input_value() { return this.input.value; }
+    //Setting and/or getting input values. Dates are treated specially as their 
+    //string versions differ between the HTMLInputElement/date and mysql date
+    //type .
+    get input_value() {
+        //
+        //Get the string value from the input element 
+        const v = this.input.value;
+        //
+        //Convert empty strings to nulls
+        return v === '' ? null : v;
+    }
+    //
+    //Set the input value. Translate nulls to empty strings.
     set input_value(v) {
         //
-        //Convert the input value to string.
-        let str = v === null ? "" : String(v);
+        //Convert the input value to string, if it is  null.
+        const str = v === null ? "" : String(v);
         //
         //If the input is a date/time then package it in the format expectd
         //by Mysql database
@@ -818,6 +889,246 @@ export class input extends io {
     //the input element to to the output (span) tag
     update_outputs() {
         this.output.textContent = this.input.value;
+    }
+}
+//
+//The radio button
+export class radio extends io {
+    //
+    //The output checkbox that is shown as disabled
+    output;
+    //
+    //The input checkbox 
+    input;
+    //
+    //The input element is the proxy for this io
+    get listeners() { return [this.input]; }
+    //
+    constructor(name, checked, proxy, parent, options) {
+        //
+        //Initialize the io with a radio type
+        super(proxy, { type: 'radio', name, checked }, parent, options);
+        //
+        //The nomal mode for this io is the same as the edit.
+        //The difference is that the output element is disabled
+        this.output = this.create_element(`input`, this.proxy, {
+            type: "radio",
+            className: "normal"
+        });
+        // 
+        //This radio is used for capturing inputs
+        this.input = this.create_element(`input`, this.proxy, {
+            //
+            type: "radio",
+            //
+            className: "edit value",
+            //
+            //The radio button's name
+            name,
+        });
+        //
+        //Add the checked status
+        this.input.checked = checked;
+    }
+    // 
+    //The check boxes have no particular show requirements
+    show() { }
+    //Transfer focus to this io
+    focus() { this.input.focus(); }
+    //
+    //Get the value from a radio button. It cannot be changed by checking or 
+    // unchecking the radio button
+    get input_value() {
+        return this.input.value;
+    }
+    //
+    //Set teh value of a radio button. It cannot be changed by checking or 
+    // unchecking the button
+    set input_value(i) {
+        this.input.value = i;
+    }
+    //
+    //Update outputs from inputs.
+    update_outputs() {
+        //
+        this.output.checked = this.input.checked;
+    }
+}
+//
+// Handles input and output operations for foreign key attributes.
+// It enhances the user's experience by presenting foreign keys as meaningful entities,
+// not just numeric IDs, unlike the basic treatment in tools like phpMyAdmin
+export class foreign_io extends input {
+    col;
+    //
+    //The span tag that displays the friendly component of a foreign key
+    friendly;
+    //
+    //The button used for evoking foreign key edit, i.e., reviewing and updating
+    button;
+    //
+    //The dialog box that holds the editor panel
+    dialog;
+    //
+    //The editor homozone is anchored in the dialog element and supports editing
+    //of records referenced by this foreign key io
+    editor;
+    //
+    //The button element is the only listener in a foreign io
+    get listeners() { return [this.button]; }
+    //
+    //The constructor includes the element to proxy this io. Redclare the column
+    //as public so that its a much richer type than the  io being extended
+    constructor(
+    //
+    //The parent of the html elements that make up this io  
+    proxy, 
+    //
+    //The foreign key column
+    col, 
+    //
+    parent, 
+    //
+    //One of the key components in the options is the foreign key column
+    //(Harmonise this with view_options)
+    options) {
+        //
+        super(proxy, 'number', parent, options);
+        this.col = col;
+        //
+        //Show the friendly name in a span tag. Note, the friendly class name
+        //needed to allow us to identity this button, among others. Normal 
+        //implies that this tag will be displayed not in the edit mode but in
+        //the normal one 
+        this.friendly = this.create_element(`span`, this.proxy, { className: "normal friendly" });
+        //
+        //Add to this foreign io, a button for initiating editing.
+        this.button = this.create_element(`input`, this.proxy, {
+            type: "button",
+            //
+            //This button should be visible only in edit mode and its locally
+            //identified by the name 'button'if need be
+            className: "edit button",
+            //
+            //Add the listener for initiating the editing operation using 
+            // a dialog box that holds an editor panel
+            onclick: async (evt) => await this.show_dialog()
+        });
+        //
+        //Create the dialogbox for showing the editor panel
+        this.dialog = this.create_element('dialog', this.proxy);
+    }
+    //Show the dialog box of the foreign key; it contains the editor panel
+    async show_dialog() {
+        //
+        //Create the editor panel using the following facts:-
+        //-The anchor element for the editor is the dialog box
+        //-The parent of the editor is this io
+        this.editor = new editor(this.dialog, this, {});
+        //
+        //Add a cancel button to the dialogbox after the panel
+        this.create_element('button', this.dialog, { textContent: 'Cancel', onclick: () => this.dialog.close() });
+        //
+        //Add a submit button to the dialog box which initiates reading
+        //the curent selection and transferring it to the this io's value
+        this.create_element('button', this.dialog, { textContent: 'Submit', onclick: () => this.submit() });
+        //
+        //Show the editor
+        await this.editor.review();
+        //
+        //Now do the normal dialog modal sytle
+        this.dialog.showModal();
+    }
+    //Submit the selected value to the io
+    submit() {
+        //
+        //Read the value from the editor's selection
+        const selection = this.editor.get_selection();
+        //
+        //If there is no selection, report it as an error
+        if (selection === undefined)
+            throw new mutall_error(`Please select a record`);
+        //
+        //Transfer the selection to the io
+        this.value = JSON.stringify(selection);
+        //
+        //Close the dialog
+        this.dialog.close();
+    }
+    //Transfer focus to this io
+    focus() { this.button.focus(); }
+    //Setting the value of a foreign key attribute.
+    set input_value(i) {
+        //
+        //If the input is null or undefined, re-set the value and firendly 
+        // components
+        if (!i) {
+            this.button.value = '';
+            this.button.setAttribute("pk", '');
+            return;
+        }
+        //
+        //Parse the input into the 2-component tuple, comprising of a primary key
+        //number and its friendly part, e.g., [5, "karen/2024/workplan"], where
+        // the 2nd component is a friendly and the first is the name to primary 
+        // key, 5, in some table 
+        const [pk, friend] = this.parse_value(i);
+        // 
+        //The button's value is the friendly component
+        this.button.value = friend;
+        //
+        //Save the primary key value in the buttons's pk attribute
+        this.button.setAttribute("pk", String(pk));
+    }
+    //Parse the input into the 2-componet type, a.k.a., parimary and friendly parts
+    parse_value(i) {
+        //
+        //If the input is a string, then assume its in json format
+        if (typeof i === 'string') {
+            //
+            //Destructure the foreign key value to access the 2 components. 
+            const [pk, friend] = JSON.parse(i);
+            // 
+            //Verify that the primary and friendly keys are indeed defined
+            if (pk === undefined || friend === undefined)
+                throw new mutall_error(`The foreign key json string '${i}' is not formatted as a [pk. friend pair]`);
+            //
+            //Return the primary key and its friend
+            return [pk, friend];
+        }
+        //
+        //If the input is an number, then compile its friendly form
+        if (typeof i === 'number') {
+            //
+            //In a future version, the friendly component will be derived from
+            //the indentifiaction keys of the foreign field, but, for now, the
+            //friend is the same as the original value
+            const friend = String(i);
+            //
+            return [i, friend];
+        }
+        //
+        //The data type for i cannot be befriended
+        throw new mutall_error(`The data type for '${i}' is not suitable to be a foreign key`);
+    }
+    //    
+    //Get the value of a foreign key attribute from its pk attribute
+    //(See above how the value is set above)
+    get input_value() {
+        //
+        //The value of a foreign key is the value of the primary key attribute
+        return this.button.getAttribute("pk");
+    }
+    //
+    //Transfer the primary key and its friend from the input button to the
+    //friendly span tag
+    update_outputs() {
+        //
+        //Get the friendly component
+        const friend = this.button.value;
+        // 
+        //The full friendly name is valid only when there is a primary key.
+        this.friendly.textContent = friend;
     }
 }
 // 
@@ -850,14 +1161,14 @@ export class file extends input {
     static default_height = 75;
     static default_width = 75;
     // 
-    constructor(anchor, type, options) {
+    constructor(proxy, type, parent, options) {
         // 
         //Ensure the input is of type=text 
-        super({ type: "text" }, anchor, options);
+        super(proxy, { type: "text" }, parent, options);
         this.type = type;
         // 
         //Select the remote or local storage to browse for a file/image
-        this.source_selector = this.create_element(`select`, anchor.element, {
+        this.source_selector = this.create_element(`select`, this.proxy, {
             className: "edit",
             //Show either the remote server or the local client as the 
             //source of the image. 
@@ -869,7 +1180,7 @@ export class file extends input {
         this.create_element("option", this.source_selector, { value: "remote", textContent: "Browse remote" });
         // 
         //This is a local file or image selector. 
-        this.file_selector = this.create_element(`input`, anchor.element, {
+        this.file_selector = this.create_element(`input`, this.proxy, {
             //
             //For debugging purposes, hardwire this to a file rather than
             //the type variable, because the image input type does not 
@@ -881,7 +1192,7 @@ export class file extends input {
         // 
         //The home for the click listerner that allows us to browse the server 
         //remotely 
-        this.explore = this.create_element(`input`, anchor.element, {
+        this.explore = this.create_element(`input`, this.proxy, {
             className: "edit local",
             type: "button",
             value: "Browse server folder",
@@ -889,7 +1200,7 @@ export class file extends input {
         //
         //Upload this file after checking that the user has all the inputs.
         //i.e., the file name and its remote path.
-        this.upload = this.create_element(`input`, anchor.element, {
+        this.upload = this.create_element(`input`, this.proxy, {
             className: "edit local",
             type: "button",
             value: "Upload",
@@ -897,7 +1208,7 @@ export class file extends input {
         //
         //The tag for holding the image source if the type is an image.
         if (type === "image") {
-            this.image = this.create_element(`img`, anchor.element, {
+            this.image = this.create_element(`img`, this.proxy, {
                 height: file.default_height,
                 width: file.default_width
             });
@@ -908,13 +1219,13 @@ export class file extends input {
     //elements of a file;
     show() {
         //
-        //I think we should start by clearing the default order of the anchor's
+        //I think we should start by clearing the default order of the proxy's
         //children by removing them. Should we not?
         // 
         //Show the output elements, i.e., the filename and image
-        this.anchor.element.appendChild(this.output);
+        this.proxy.appendChild(this.output);
         if (this.image !== undefined)
-            this.anchor.element.appendChild(this.image);
+            this.proxy.appendChild(this.image);
         // 
         //Show the source selector
         this.show_label("Select source: ", this.source_selector);
@@ -930,7 +1241,7 @@ export class file extends input {
         this.show_label(this.input_header, this.input, this.explore);
         //
         //Reattach the upload button to force it to the last position
-        this.anchor.element.appendChild(this.upload);
+        this.proxy.appendChild(this.upload);
     }
     //
     //This is an event listener that paints the current page 
@@ -1006,293 +1317,204 @@ export class file extends input {
         }
     }
 }
-//The text area class is an io extension of a simple input to allow
-//us to capture large amounts of text in an expandable box. 
-export class textarea extends input {
+//A much more simplified version of the image io (modelled along the same lines 
+//as a read-only)
+export class image extends io {
+    //
+    //The image for this version has no element that can lose focus
+    get listeners() { return []; }
+    ;
+    // 
+    constructor(proxy, parent, options) {
+        super(proxy, 'image', parent, options);
+        // 
+        //Create an image element to render the image 
+        this.output = this.create_element(`img`, this.proxy, {});
+    }
+    // 
+    //The image value come from the output tag 
+    get input_value() { return this.output.src; }
+    //Set the image...
+    set input_value(i) {
+        //
+        //...by changing the source
+        this.output.src = i;
+    }
+    // 
+    //The image values do not change.
+    update_outputs() { }
+}
+//The text area class allows us to capture large amounts of text in an 
+// expandable box. 
+export class textarea extends io {
     // 
     //The native textarea element.
     textarea;
     //
-    constructor(anchor, size, options) {
+    constructor(proxy, size, parent, options) {
         //
-        //The element being extended is an input of type text
-        super({ type: "text", size }, anchor, options);
+        //Initialize this io as of type textarea
+        super(proxy, 'textarea', parent, options);
         //
         //Set the native textarea element.
-        this.textarea = this.create_element(`textarea`, anchor.element, {
+        this.textarea = this.create_element(`textarea`, this.proxy, {
             //
-            //The text area is available only in edit mode
+            //The text area is available only in edit mode.
             className: "edit",
             //
+            //Do the transfer to update inputs
+            onchange: () => this.update_outputs(),
             //
-            //Even when the text area is aiable, it should show only when 
-            //needed, i.e., when it is activatd via a click on the input element
-            hidden: true,
+            //Size is the maximum number of chaearters 
+            maxLength: size,
             //
-            //When we leave a text area, its value is transferred to 
-            //the input element
-            onblur: () => this.activate_input()
+            //The default number of number of rows to show is 10
+            rows: 10,
+            //
+            //The default number of columns to show is 80
+            cols: 80
         });
-        // 
-        //Add the click event listener to the text input element, to initiate
-        //the switch to the text area editor
-        this.input.onclick = () => this.activate_textarea();
     }
     //
-    //This is an onblur event listener of the textarea,
-    //that updates the editted value to that of the input. 
-    //It triggers the input`s onchange event so that the input can behave normally.
-    activate_input() {
-        //
-        //Transfer the textarea content to the input value. Textext area content
-        //can be null. input.value is always a string; hence....
-        this.input.value = this.textarea.value;
-        //
-        //unhide the input element
-        this.input.hidden = false;
-        //
-        //Hide the text area 
-        this.textarea.hidden = true;
-        //
-        //Mark the anchor (td) as edited
-        this.mark_as_edited();
+    //The only listener in a text area io is the text area itself
+    get listeners() {
+        return [this.textarea];
     }
     //
-    //This is an onclick event listener (of the input element) that activates 
-    //the textarea for the user to start editing.
-    activate_textarea() {
+    //Get  the input value of an textarea io from the text area element value
+    get input_value() {
         //
-        //Transfer the input value to the textarea text content 
-        this.textarea.value = this.input.value;
+        //Get the string value from the textarea element 
+        const v = this.textarea.value;
         //
-        //Hide the input element
-        this.input.hidden = true;
+        //Convert empty strings to nulls
+        return v === '' ? null : v;
+    }
+    //
+    //Set the text area value. Translate nulls to empty strings.
+    set input_value(v) {
         //
-        //Unhide the text area 
-        this.textarea.hidden = false;
+        //Convert the input value to string, if it is  null.
+        const str = v === null ? "" : String(v);
         //
-        //Transfer focus to the text area
-        this.textarea.focus();
+        //Assign the string to the text area  value. 
+        this.textarea.value = str;
+    }
+    //
+    //Transfer data from the textarea element to 
+    //the output span tags, thus updating the normal mode
+    update_outputs() {
+        this.output.textContent = this.textarea.value;
     }
 }
-//
-//The checkbox io is charscterised by 3 checkboxes. One for output, 2 for inputs
-export class checkbox extends io {
+//The primary key io is simply a ordinary checkbox input. Its value is only 1 and
+//it cannot be changed by checking or unchecking. It is particular useful for 
+//representing null primary key values. See the registration use case when a 
+//user is registerd to be a member of some business
+export class primary extends io {
+    show_values;
+    button;
     //
-    //The output checkbox that is shown as disabled
-    output;
-    //
-    //The 2 input checkboxes: 
-    nullify;
+    //The element that characterises a primary key
     input;
     //
-    //The input element is the proxy for this io
-    get proxy() { return this.input; }
+    get listeners() {
+        //
+        //Return the input as th only listener; otherwise empty 
+        return this.input ? [this.input] : [];
+    }
     //
-    constructor(anchor, options) {
-        super(anchor, 'checkbox', options);
+    constructor(
+    //
+    //Where to hook the  Consider separting element from the parent view
+    //so that a view can take part in the view hierarchy 
+    proxy, 
+    //
+    //Do you what the primary keys to be visible? The default is true
+    show_values = true, 
+    //
+    //What button will be shown, checbox or radio? 
+    button, parent, options) {
         //
-        //The nomal mode for this io is the same as the edit.
-        //The difference is that the output element is disabled
-        this.output = this.create_element(`input`, anchor.element, {
-            type: "checkbox",
-            disabled: true,
-            className: "normal"
-        });
-        // 
-        //THis checkbox is used for differenting null from boolean 
-        //values
-        this.input = this.create_element(`input`, anchor.element, {
-            type: "checkbox",
-            //
-            //This checkbox is used for recording non-null values
-            className: "edit value",
-            //    
-            //Mark the parent td as edited if the input checkbox is clicked on
-            onclick: () => this.mark_as_edited()
-        });
-        const label = this.create_element("label", anchor.element, {
-            textContent: "NUll?: ",
-            className: "edit"
-        });
+        super(proxy, 'read_only', parent, options);
+        this.show_values = show_values;
+        this.button = button;
         //
-        //Set the io taking care of the null data entry 
-        this.nullify = this.create_element("input", label, {
-            type: "checkbox", className: "nullable",
+        //Define the type of button to use for the primary key. If a button is
+        //defined...
+        if (button) {
             //
-            //Hide the input checkbox if the nullify  is checked and mark
-            //the parent td as edited
-            onclick: () => {
-                this.input.hidden = this.nullify.checked;
+            this.input = this.create_element(`input`, this.proxy, {
+                type: button.type,
+                name: button.name,
                 //
-                //Mark the io as edited if clicking occurs
-                this.mark_as_edited();
-            },
-        });
+                className: "value",
+            });
+        }
     }
     // 
-    //The check boxes have no particula
-    show() { }
-    //Transfer focus to this io
-    focus() { this.input.focus(); }
-    //
-    //The value of a check box is the checked status of the input.
+    //The read-only value come from the output tag 
     get input_value() {
-        return this.input.checked ? 1 : 0;
+        //
+        //If the input is defined, then return its value otherwise return that 
+        //of the output span tag
+        return this.input ? this.input.value : this.output.textContent;
     }
-    //
-    //The value of a checkbox is a boolean or null.
+    //A user cannot set a rea-only value, but, a programmer can...
     set input_value(i) {
-        if (i === null) {
-            this.nullify.checked = true;
-        }
-        else {
-            this.nullify.checked = false;
-            this.input.checked = i == 1;
-        }
+        //
+        //
+        //Convert the input value to string.
+        const str = i === null ? "" : String(i);
+        //
+        //If the input is defined, let it hold the data...
+        if (this.input)
+            this.input.value = str;
+        //
+        //...otherwise hold the data in theh span tag of the output element
+        else
+            this.output.textContent = str;
     }
     //
-    //Update outputs from inputs.
+    //The value of a primary key is visualised in special ways, as dictated by
+    //the show_values and button properties. 
     update_outputs() {
-        //If nullify is on...
-        if (this.nullify.checked) {
+        //Show the primary if the user desires.
+        if (this.show_values) {
             //
-            //...then hide the output...
-            this.output.hidden = true;
-        }
-        else {
+            //If teh input is defined, show its value; otherwise show the text 
+            //content of the output span tag
+            const str = this.input ? this.input.value : this.output.textContent;
             //
-            //...otherwise show the ouput with the same check status
-            // as the input
-            this.output.hidden = false;
-            this.output.checked = this.input.checked;
+            this.output.textContent = str;
         }
     }
-}
-//The primary key io has 2 components: the value and a checkbox
-//to support multi-record selection
-export class primary extends io {
-    //
-    //The primary key doubles up as a multi selector. The input
-    //is of type checkbox
-    multi_selector;
-    //
-    //Tag where to report  runtime errors that arise from a saving the record
-    //(with this primary key) to the server
-    errors;
-    //
-    //This will be activated to let the user see the error message.
-    see_error_btn;
-    //
-    constructor(anchor, options) {
-        super(anchor, 'primary', options);
-        //
-        //The primary key doubles up as a multi selector
-        this.multi_selector = this.create_element("input", anchor.element, {
-            type: 'checkbox',
-            //
-            //This is useful for showing/hiding the selector
-            className: "multi_select",
-            //
-            //This is used for data retrieval, e.g.,
-            //querySelecttorAll("input[name='multi_selector]:checked")
-            name: "multi_select"
-        });
-        //
-        //Tag where to report runtime errors that arise from a saving the record
-        // (with this primary key) to the server
-        this.errors = this.create_element(`span`, anchor.element, 
-        //
-        //This is to distinguish this span for errors. as well as hiddinging 
-        //it initially.
-        { className: "errors", hidden: true });
-        //
-        //This will be activated to let the user see the error message.
-        this.see_error_btn = this.create_element(`button`, anchor.element, {
-            //
-            //Helps us to know which button it is
-            className: "error_btn error",
-            hidden: true,
-            onclick: (evt) => this.see_error(evt),
-            textContent: 'Click to see error'
-        });
-        //
-        //Mark the span where we shall place the primary key
-        this.output.classList.add("pk");
-        //
-        //Ensure that the primary key is visible whether in normal 
-        //or edit mode
-        this.output.classList.remove("normal");
-    }
-    //
-    //This is a error button event listener for toggling the user
-    //error message after writing data to the database.
-    see_error(evt) {
-        //
-        //Toggle the class to hide and unhide the error message.
-        this.errors.hidden = !this.errors.hidden;
-        //
-        //Change the text content of the button to either 
-        //see error or close error.
-        evt.target.textContent =
-            this.errors.hidden ? "see error" : "close error";
-    }
-    //
-    //The value of the primary key autonumber is the content of the output tag
-    get input_value() {
-        // 
-        //An empty primary key will be passed as a null
-        const value = this.output.textContent === ""
-            ? null
-            : this.output.textContent;
-        return value;
-    }
-    //
-    //Set the input value of a primary key to the given basic value.
-    set input_value(i) {
-        //
-        //Ignore the input if it is a null
-        if (i === null)
-            return;
-        //
-        //The input of a primary key must be a json string of type [pk, friend]. 
-        if (typeof i !== "string")
-            throw new schema.mutall_error(`Input of a primary key must be a (json) string. Value '${i}' of type '${typeof i}' found`);
-        //
-        //Destructure the primary key value 
-        // 
-        //The input must be a string of this shape, [10,"friendlyname"].
-        const [pk, friend] = JSON.parse(i.trim());
-        // 
-        //Verify that both the primary key and the friendly components are defined.
-        if (pk === undefined || friend === undefined) {
-            throw new schema.mutall_error(`The foreign key value '${i}' is not correctly formatted (as tuple of 2 components, pk and friend)`);
-        }
-        //
-        //Save the friendly component as an attribute of the output tag
-        this.output.setAttribute('friend', friend);
-        //
-        //Show the pk in the output content.
-        this.output.textContent = pk;
-        //
-        //Set the value multi-selector checkbox to the primary key value
-        this.multi_selector.value = String(pk);
-    }
-    //
-    //Update outputs from inputs does nothing because the input
-    //is the same as the output.
-    update_outputs() { }
+    //Transfer focus to this io, if it has an input
+    focus() { if (this.input)
+        this.input.focus(); }
 }
 //A multiple or single choice set of checkbox or radio buttons respectively. For
-//multiple choice case, the values a stored in a json field comprising where
+//the multiple choice case, the values a stored in a json field where
 //the array of inputs is stringified. In output mode, the string is decoded to
 //an array and the result used for checking the boxes.
 class choices extends io {
     type;
     //
-    constructor(anchor, type = 'multiple', options) {
-        super(anchor, 'primary', options);
+    choices;
+    //
+    //All the radio or check boxes of choiceschoices elof this class can
+    //listen to the onblur or focus events
+    get listeners() { return this.choices; }
+    //
+    constructor(proxy, type = 'multiple', parent, options) {
+        //Determine the type of choices
+        const i = type === 'single' ? 'radios' : 'checkbox';
+        //
+        super(proxy, i, parent, options);
         this.type = type;
+        //Query select all the input choices of this io, converting them into
+        //an array
+        this.choices = Array.from(this.proxy.querySelectorAll('input'));
     }
     //Use the given json string, encoded as an array, and use it to set the 
     //the check or radio buttons, depdin on the arays alements
@@ -1305,10 +1527,6 @@ class choices extends io {
         //Convert the value to a string
         const str = String(value);
         //
-        //Query select all the input choices of this io, converting them into
-        //an array
-        const choices = Array.from(this.anchor.element.querySelectorAll('input'));
-        //
         //For the multiple choices...
         if (this.type === 'multiple') {
             //
@@ -1317,11 +1535,11 @@ class choices extends io {
             //
             //report an error if the values cannot be converted to an array
             if (!Array.isArray(values))
-                throw new schema.mutall_error(`Input value '${str}', cannot be decoded to an array`);
+                throw new mutall_error(`Input value '${str}', cannot be decoded to an array`);
             //
             //Loop through al the choices, checking each one if its value
             //is included in the json values
-            choices.forEach(input => {
+            this.choices.forEach(input => {
                 if (values.includes(input.value))
                     input.checked = true;
             });
@@ -1330,12 +1548,12 @@ class choices extends io {
         //For the single choices....
         else {
             //Find the (the first) input choice whose value matches the input value.
-            const input = choices.find(input => input.value === str);
+            const input = this.choices.find(input => input.value === str);
             //
             //There must be one and only one; otherwise its an error (in the 
             //input form design
             if (input === undefined)
-                throw new schema.mutall_error(`No radio has a value that matches ${str}`);
+                throw new mutall_error(`No radio has a value that matches ${str}`);
             //
             //Check the input
             input.checked = true;
@@ -1348,7 +1566,7 @@ class choices extends io {
         //
         //Query select all the input choices of this io that are checked, 
         //converting them into an array
-        const choices = Array.from(this.anchor.element.querySelectorAll('input:checked'));
+        const choices = Array.from(this.proxy.querySelectorAll('input:checked'));
         //
         //For the multiple choices...
         if (this.type === 'multiple') {
@@ -1374,7 +1592,7 @@ class choices extends io {
             //Perhaps the radio buttons are not named the same -- or checkboxes
             //have been used where radio buttons should have.
             if (choices.length > 1)
-                throw new schema.mutall_error('This single choice input is producing multiple values. Check your design', this.anchor);
+                throw new mutall_error('This single choice input is producing multiple values. Check your design', this.proxy);
             //
             //Return its value
             return choices[0].value;

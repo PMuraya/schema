@@ -1,0 +1,66 @@
+/*
+The edit io components are hidden in  normal mode*/
+[data-mode='normal'] .edit{
+    display:none
+}
+
+/*
+The normal io components are hidden in edit mode*/
+[data-mode='edit'] .normal{
+    display:none
+}
+
+/*
+Formatted (Markdown) text shown by a markdown io in normal mode. The output is
+a span, so it is shown as a block to hold paragraphs, lists, etc., with compact
+spacing that suits a panel*/
+.markdown {
+    display: block;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote, .markdown table {
+    margin: 0 0 0.6em;
+}
+.markdown h1, .markdown h2, .markdown h3, .markdown h4 {
+    margin: 0.6em 0 0.3em;
+    line-height: 1.2;
+}
+.markdown h1 { font-size: 1.3em; }
+.markdown h2 { font-size: 1.15em; }
+.markdown h3, .markdown h4 { font-size: 1em; }
+.markdown ul, .markdown ol { padding-left: 1.4em; }
+.markdown code {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 0.9em;
+    background: rgba(127, 127, 127, 0.15);
+    padding: 0 0.25em;
+    border-radius: 3px;
+}
+.markdown pre {
+    background: rgba(127, 127, 127, 0.12);
+    padding: 0.5em;
+    overflow-x: auto;
+}
+.markdown pre code { background: none; padding: 0; }
+.markdown blockquote {
+    border-left: 3px solid rgba(127, 127, 127, 0.4);
+    padding-left: 0.6em;
+    color: #555;
+}
+.markdown table { border-collapse: collapse; }
+.markdown th, .markdown td {
+    border: 1px solid #ccc;
+    padding: 0.2em 0.5em;
+    /* Undo the single-line cells of zone tables (zone.css) */
+    white-space: normal;
+    overflow: visible;
+}
+.markdown img { max-width: 100%; }
+/* A checklist item shows its checkbox instead of a bullet */
+.markdown li:has(> input[type=checkbox]) {
+    list-style: none;
+    margin-left: -1.2em;
+}

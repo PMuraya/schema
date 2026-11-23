@@ -11,6 +11,7 @@ namespace mutall;
 //supporting the database class. 
 include_once $_SERVER['DOCUMENT_ROOT'].'/schema/v/code/schema.php';
 include_once $_SERVER['DOCUMENT_ROOT'].'/schema/v/code/questionnaire.php';
+include_once $_SERVER['DOCUMENT_ROOT'].'/schema/v/code/path.php';
 //
 //Define the location of the post file
 $post = $_SERVER['DOCUMENT_ROOT'].'/schema/v/code/post.json';

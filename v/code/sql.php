@@ -85,13 +85,13 @@ class selector extends view{
         //
         //Ensure that it is set
         if (!isset($this->columns['friend__'])) 
-            throw new Exception("No friend column found in view $this->name");
+            throw new \Exception("No friend column found in view $this->name");
         //
         return $this->columns['friend__'];
     }
 
 
-    //Returns the concat function, as field, used for implemneting the friendly 
+    //Returns the concat function, as field, used for implementing the friendly 
     //name colum of this selector's entity.
     private function get_friend(join $join):field{
         //
@@ -269,7 +269,7 @@ class editor extends selector{
     }
     
     //
-    //This methods returns metadata necessary to drive the CRUD service.
+    //This method returns metadata necessary to drive the CRUD service.
     function describe():array/*[dbase, cname[], sql, max_records]*/{
         //
         //Get the database

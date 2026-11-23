@@ -30,6 +30,9 @@ try{
     //throw a warning only which is not trapped. Avoid require. Its fatal!
     include_once  'schema.php';
     //
+    //modify the permissions for the post json, for the first Iteration.
+    // chmod('./post.json', 0777);
+    //
     //Save the server postings to post.json for debugging 
     //purposes. Do this as early as we can, so that, at least we have a json for
     //debugging.
@@ -49,11 +52,14 @@ try{
     //
     //Support for the tree view
     include_once  'path.php';
-    //0
+    //
     //Register the class autoloader 
     //Why is the callback written as a string when the data type clearly 
     //states that it is a callable?
     \spl_autoload_register('\mutall\mutall::search_class');
+    //
+    //Include the daraja api
+    include_once 'daraja.php';
     //
     //Run the requested method from a requested class
     $output->result = match(true){

@@ -6,6 +6,8 @@ namespace mutall;
 //
 require_once 'config.php';
 //
+require_once 'mutall_mailer.php';
+//
 //Include questionnaire to see if this addresses the following problem
 //Fatal error: 
 //  Could not check compatibility between 
@@ -54,6 +56,41 @@ class mutall {
         //
         //Add the namespace from which this objet was created
         $this->ns = $reflect->getNamespaceName();
+    }
+    //
+    //Given a password the hash function will hash the password by utilizing the password hash native
+    //php function then return the hashed password
+    function password_hash(string $password):string{
+        //
+        //Hash the password
+        return \password_hash($password, PASSWORD_DEFAULT);
+    }
+    //
+    //Given a password verify if the password matches the hash using the native password verify funtion
+    //in php. This funtion will help during the logging in process
+    function password_verify(string $password, string $hash):bool{
+        //
+        //Return a boolean in that if the password match return true otherwise false
+        return \password_verify($password, $hash);
+    }
+    //
+    //Returns the directory from where this file was launched (as a json 
+    //string so that it is quoted). This function is required tyPIcally when 
+    //we launch a php script as an app; then we can transfer the cwd to javaccript
+    //code, e.g., 
+    // const x = new workplan(<?php echo mutall.cwd(); ? >)
+    static function cwd():string{
+        //
+        /*Get the execution script relative to the root, e.g,
+        /workplan/v/code/test.php
+        */
+        $script = $_SERVER['SCRIPT_NAME'];
+        //
+        //Extract the directory component
+        $dir = dirname($script);
+        //
+        //Json-encode the mame, this adding quotes
+        return (json_encode($dir));
     }
 
     //The function that supports executon of arbitray methods on arbitrary class
@@ -246,6 +283,9 @@ class mutall {
         //Save the entire global environment
         $json = json_encode($GLOBALS);
         file_put_contents($filename, $json);
+        //
+        //Add permission to the file
+        // chmod($filename, 0777);
     }
 
     //Retrieve the posted data and assign it to the global variable
@@ -294,12 +334,12 @@ class mutall {
         //
         //Get the website folder; it must have been passed to the server from
         //the client, so it must exist.
-        if(!isset($_REQUEST['url']))
-            throw new \Exception("Website url not found");
+        if(!isset($_REQUEST['cwd']))
+            throw new \Exception("The current working directory (cwd) not found where to search for class '$class_name'");
         //
         //Now get the complete url,.e.g., 
         //http://localhost:90/tracker/v/code/index.php ?x=y
-        $url= $_REQUEST['url'];
+        $url= $_REQUEST['cwd'];
         //
         //Get the complete index path for the application website
         //.e.g., /tracker/v/code/index.php
@@ -389,29 +429,73 @@ abstract class schema extends mutall {
     }
 
     //
-    //Use the current working directory (cwd) to resolve relative path
-    static function resolve_path(string $iname1):string{
+    //Resolve a partially specified file name to its absolutely absolue paath.
+    //For instance:-
+    // (1) D:/mutall_projects/sample/test.php does not need further resolving as it is
+    // is absolutely absolute.
+    // (2) /sample/test.php is a relatively absolute path. It is resolved to absolutely
+    //by prepending the root directory, resulting to case (1)
+    // (3) test.php is a relative path. It is resolved to to absolutely absolute in
+    //2 ways:-
+    // -- if there is a current working working directory (cwd)is availble, we 
+    //prepend it to make it relatively absolute, then resolve it to get (1) if
+    //cwd is /sample
+    // -- if the cwd is the directlory the resolving is done by prepending the
+    //directory that contains this code
+    static function resolve_filename(string $name):string{
         //
-        //Conver the input to an absolute path
-        $iname2 = realpath($iname1);
+        //Determine whether the path name is is absolutely absolute or not
+        //It is is if the 2nd charecter is a colon, e.g., d:/school/v/scores/exam.html
+        //What about in a linux environment??
+        $is_absolutely_absolute /*:boolean*/ = strpos($name, ':') === 1;
         //
-        //Test for absolute path
-        $is_absolute /*boolean */ = $iname2===true && $iname1===$iname2; 
+        //If the name is absolutely absolute return then it is already resolve.
+        //Return it as it is
+        if($is_absolutely_absolute) return $name;
         //
-        //If the input name is an absolute path, we return it as it is
-        if ($is_absolute) return $iname1;
+        //Check to see if the file name given is relatively absolute. It is if the
+        //leading character is a slash
+        $is_relatively_absolute /*:boolean*/= strpos($name, '/') === 0;
         //
-        //The input nam must be a relative path
+        //If the filename given is relatively absolute then resolve it by 
+        //prepending the document root folder and drive to make it absolutely absolute
+        if($is_relatively_absolute) return $_SERVER['DOCUMENT_ROOT'].'/'.$name;
         //
-        //We need to conctruct the propert full path using the current
-        //working directory
+        //At this the file name is relative. We then need to check if the cwd was
+        //is provided 
         //
-        //The cwd is available as a global variable via $_POST['cwd'] initialize
-        //by index.php, if provided
-        $cwd /*string|undefined*/ = $_POST['cwd'];
+        //The user-defined cwd is available as a global variable via $_POST['cwd'];
+        //it is initialized by index.php, if provided.
+        $cwd /*:string|null*/ = $_POST["cwd"] ?? null;
         //
-        
-
+        //The current working directory is available if cwd is not null
+        $cwd_is_set = $cwd!==null;
+        //
+        //If there is no working directory, then use the php magic word, __DIR__
+        //to resolve the name to the directory where this script resides
+        if (!$cwd_is_set) return __DIR__.'\\'.$name;
+        //
+        //When we get here the cwd is alredy present
+        //Resolve the absolute path
+        return $_SERVER['DOCUMENT_ROOT'].$cwd.'/'.$name;
+    }
+    //
+    //This function generates a url relative to the document root of the web server
+    //We first generate the absolute path then go ahead to exclude the web servers 
+    //document root. Is this not doing same thing as $_SERVER['SCRIPT']??
+    static function get_url(string $name):string{
+        //
+        //Get the absolute path of the file
+        $path = self::resolve_filename($name);
+        //
+        //Get the document root
+        $root = $_SERVER['DOCUMENT_ROOT'];
+        //
+        //Get the relative path
+        $url = str_replace($root, '', $path);
+        //
+        //Return the relative path
+        return $url;
     }
     
     
@@ -1082,14 +1166,14 @@ class database extends schema {
         $tables = $this->get_entities();
         //
         //Now activate the entities, indexing them as you go along
-        foreach ($tables as [$dbname, $ename, $comment]) {
+        foreach ($tables as [$dbname, $ename, $comment, $rows]) {
             //
             //Ensure that the database names match
             if ($dbname!==$this->name)
                 throw new \Exception("This dataase name $$this->name does not match $dbname");
             //
             //Create the entity in the root namespace
-            $entity = new table($this, $ename);
+            $entity = new table($this, $ename, $rows);
             //
             //Add fields derived from comments
             $entity->add_comments($comment);
@@ -1102,7 +1186,7 @@ class database extends schema {
     //Retyrn all th tables of this database from the nformation schema
     private function get_entities(): array/* [dbname, ename, comment][] */ {
         //
-        //Let $sql be the statement for for retrieving the entities of this
+        //Let $sql be the statement for retrieving the entities of this
         //database.
         $sql = "select "
                 //    
@@ -1110,10 +1194,13 @@ class database extends schema {
                 //    
                 . "table_name as ename, "
                 //    
-                . "table_comment as comment "
-                . "from "
+                . "table_comment as comment, "
+                //
+                //The approximate number of records
+                . "table_rows as `rows` "
+             . "from "
                 . "information_schema.tables "
-                . "where "
+            . "where "
                 //
                 //Only tables of the current database are considerd
                 . "table_schema = '$this->name' "
@@ -1138,8 +1225,8 @@ class database extends schema {
         //Get the static columns from the information schema
         $columns = $this->get_columns();
         //
-        //Use the static data to formulate a capture column object
-        foreach ($columns as [$dbname, $ename, $cname, $data_type, $default, $is_nullable, $comment, $length, $key, $type, $extra]) {
+        //Use the static column data to formulate a capture column object
+        foreach ($columns as [$dbname, $ename, $cname, $data_type, $default, $is_nullable, $comment, $length, $key, $type, $extra, $ordinal_position]) {
             //
             //The database names must match
             if ($dbname!==$this->name) 
@@ -1156,13 +1243,13 @@ class database extends schema {
                 //The column constrcutior variablles are desifgned to a) initialize
                 //its capture parent and b) check consistency with Mutall 
                 //framework
-                $column = new primary($entity, $cname, $data_type, $default, $is_nullable, $comment, $length, $type, $extra);
+                $column = new primary($entity, $cname, $data_type, $default, $is_nullable, $comment, $length, $type, $extra, $ordinal_position);
             }
             //
             //Create an ordinary column. It will be upgrated to a foreign key
             //at a later stage, if necessary.
             else {
-                $column = new attribute($entity, $cname, $data_type, $default, $is_nullable, $comment, $length, $type, $extra);
+                $column = new attribute($entity, $cname, $data_type, $default, $is_nullable, $comment, $length, $type, $extra, $ordinal_position);
             }
             //
             //Add fields derived from comments, i.e., offload the comment properties
@@ -1185,57 +1272,60 @@ class database extends schema {
         //
         //Select the columns of this entity from the database's information schema
         $sql = "select "
-                //
-                . "columns.table_schema as dbame, "
-                //
-                //specifying the exact table to get the column from
-                . "columns.table_name as ename, "
+            //
+            . "columns.table_schema as dbame, "
+            //
+            //specifying the exact table to get the column from
+            . "columns.table_name as ename, "
 
-                //Shorten the column name
-                . "column_name as cname, "
-                //
-                //Specifying the type of data in that column
-                . "data_type, "
-                //
-                //Get the default 
-                . "column_default as `default`, "
-                //
-                //if it is nullable
-                . "is_nullable, "
-                //
-                //Extract any meta data json information in the comments
-                . "column_comment as comment, "
-                //
-                //The size of the collumn
-                . "character_maximum_length as length, "
-                //
-                //The column key so as to identify the primary keys
-                . "column_key as `key`, "
-                //
-                //Add the column type, to access the enum data type (if any) 
-                //needed for supporting the selector i/o 
-                ."column_type as type, "
-                //
-                //auto_increment|virtual generated|virtual stored
-                ."extra "
-                //
-            . "from "
-                //
-                //The main driver of this query
-                . "information_schema.`columns` AS columns "
-                //
-                //Prepare to select only columns from base tables(rather than 
-                //view)
-                ."inner join information_schema.tables as tables on "
-                    . "columns.table_schema = tables.table_schema "
-                    . "and columns.table_name = tables.table_name "
-                . "where "
-                //
-                //Filter out the view
-                ." tables.table_type = 'BASE TABLE' "
-                //    
-                // The table schema is the name of the database
-                . " AND columns.table_schema = '{$this->name}' ";
+            //Shorten the column name
+            . "column_name as cname, "
+            //
+            //Specifying the type of data in that column
+            . "data_type, "
+            //
+            //Get the default 
+            . "column_default as `default`, "
+            //
+            //if it is nullable
+            . "is_nullable, "
+            //
+            //Extract any meta data json information in the comments
+            . "column_comment as comment, "
+            //
+            //The size of the collumn
+            . "character_maximum_length as length, "
+            //
+            //The column key so as to identify the primary keys
+            . "column_key as `key`, "
+            //
+            //Add the column type, to access the enum data type (if any) 
+            //needed for supporting the selector i/o 
+            ."column_type as type, "
+            //
+            //auto_increment|virtual generated|virtual stored
+            ."extra, "
+            //
+            //The columns ordinal position
+            ."ordinal_position "        
+            //
+        . "from "
+            //
+            //The main driver of this query
+            . "information_schema.`columns` AS columns "
+            //
+            //Prepare to select only columns from base tables(rather than 
+            //view)
+            ."inner join information_schema.tables as tables on "
+                . "columns.table_schema = tables.table_schema "
+                . "and columns.table_name = tables.table_name "
+            . "where "
+            //
+            //Filter out the view
+            ." tables.table_type = 'BASE TABLE' "
+            //    
+            // The table schema is the name of the database
+            . " AND columns.table_schema = '{$this->name}' ";
         //
         //Execute the $sql on the the schema to get the $result
         $result = $this->pdo->query($sql);
@@ -1255,7 +1345,7 @@ class database extends schema {
         foreach ($columns as $column) {
             //
             //Destructure the column usage data to reveal the its properties
-            list($dbname, $ename, $cname, $ref_table_name, $ref_db_name, $ref_cname) = $column;
+            list($dbname, $ename, $cname, $ref_table_name, $ref_db_name, $ref_cname, $constraint_name) = $column;
             //
             //Get the named entity from this database. 
             //
@@ -1273,11 +1363,12 @@ class database extends schema {
             //can be converted to foreigners
             if ($attr instanceof primary) continue;
             //
-            //Compile the referenced database, table and column names 
+            //Compile the referenced database, table, column and constraint names 
             $ref = new \stdClass();
             $ref->table_name = $ref_table_name;
             $ref->db_name = $ref_db_name;
             $ref->cname = $ref_cname;
+            $ref->constraint_name = $constraint_name;
             //
             //Create a foreign key colum using the same attribute name
             $foreign = new foreign(
@@ -1290,6 +1381,7 @@ class database extends schema {
                 $attr->length, 
                 $attr->type, 
                 $attr->extra,
+                $attr->ordinal_position,    
                 $ref
             );
             //
@@ -1322,12 +1414,16 @@ class database extends schema {
                 . "referenced_table_name as ref_table_name, "
                 //    
                 . "referenced_table_schema as ref_db_name,"
-                . "referenced_column_name as ref_cname "
-                . "from "
+                . "referenced_column_name as ref_cname, "
+                //
+                //The constrain name, to be used in supporting aliasing of the
+                //referenced entity.
+                . "constraint_name "
+            . "from "
                 //
                 //The main driver of this query
                 . "information_schema.key_column_usage "
-                . "where "
+            . "where "
                 //    
                 // The table schema is the name of this database
                 . "table_schema = '{$this->name}' "
@@ -1425,12 +1521,22 @@ class database extends schema {
     }
 
     //When you serialize a database, exclude the pdo property. Otherwise you
-    //get a runtime error.
+    //get a runtime error. __sleep has has been deprecated. Use __serilaize to
+    //exlude the pdo property
     function __sleep() {
         return ['name', 'entities'];
     }
+    
+    function __serialze() {
+        return [
+            'name'=>$this->name, 
+            'entities'=>$this->entities
+        ];
+    }
+    
 
-    //Set the pdo property when the database is unserialized    
+    //Set the pdo property when the database is unserialized. Not sure whethe 
+    //this too has been deprecated
     function __wakeup() {
         $this->connect();
     }
@@ -1443,8 +1549,8 @@ class database extends schema {
     function get_sql_data(string $sql, string $source='str'): array{
         //
         //If the source of the sql is a file, read from it; otherwise it must be
-        //a strinh
-        if ($source==='file') $sql = \file_get_contents($_SERVER['DOCUMENT_ROOT'].$sql);
+        //a string
+        if ($source==='file') $sql = \file_get_contents(schema::resolve_filename($sql));
         elseif ($source!=='str') throw new \Exception("Sql source '$source' is not known");     
         //
         //Execute the sql to get a pdo statement; catch PDO erors if any
@@ -1541,8 +1647,14 @@ class database extends schema {
     function get_column_metadata(string $sql):array/*<metadata>*/{
         //
         //Get a pdo statement, by executing the given query. The statement can
-        //be interogated to get column metadata.
-        $stmt = $this->pdo->query($sql);
+        //be interogated to get column metadata. Catch the error so that we can 
+        //attach the sql that raised the error
+        try{
+            $stmt = $this->pdo->query($sql);
+        }    
+        catch(\Exception $ex ){
+            throw new \Exception($ex->getMessage()."<br/><pre>$sql</pre>");
+        }    
         //
         //Get the number of columns in the pdo statement
         $cols  = $stmt->columnCount();
@@ -1550,7 +1662,7 @@ class database extends schema {
         //Start with an empty list of metadata columms
         $list = [];
         //
-        //For each column psoition....
+        //For each column position....
         for ($i = 0; $i < $cols; $i++) {
             //
             //Get the metadata for the i'th column
@@ -1559,6 +1671,7 @@ class database extends schema {
             //Save the metadata to the out array
             array_push($list, $metadata);
         }
+        
         //
         //Return the final list of metadata columns
         return $list;
@@ -1959,6 +2072,9 @@ class table extends entity {
     //The json user information retrieved from the comment after it was decoded  
     public $comment;
     //
+    //Approximate number of records
+    public  $rows;
+    //
     //The unique indices of this table, used for identification of records
     //in the table, are set after the entity is created by a database through
     //the method named activate_indices. I think the process should be implemented
@@ -1966,7 +2082,7 @@ class table extends entity {
     //Initialed to empty delibarately
     public array /*<index>*/$indices=[];
     //
-    function __construct(database $parent,string $name) {
+    function __construct(database $parent,string $name, int $rows=null) {
         //
         parent::__construct($name);
         //
@@ -1974,6 +2090,9 @@ class table extends entity {
         //
         //Set the database name for global access
         $this->dbname = $parent->name; 
+        //
+        //Aproximate number of rows
+        $this->rows = $rows;
     }
     
     //Verify the integrity of a database table (which we refer to as an entity
@@ -2493,7 +2612,7 @@ class column extends schema implements expression{
     //Netbeans accepts does not commplain when we leave out the yield keyword
     //VS code does. Im not sure whether this yields a null or not. Needs to check
     //
-    //Results from the research are:-
+    //Results from the research are:-are
     //A function is a generator if it contains the keyword 'yield'
     //Returing before yielding generates nothing
     function yield_attribute(): \Generator {return; yield; }
@@ -2559,6 +2678,9 @@ abstract class capture extends column {
     //Extra details attached to a column, e.g., auto_increment
     public ?string $extra; /*'auto_increment'|'VIRTUAL_GENERATED'|'STORED GENERATED'|null*/
     //
+    //The columns ordinal position
+    public int $ordinal_position;
+    //
     function __construct(
             table $parent,
             string $name,
@@ -2568,7 +2690,8 @@ abstract class capture extends column {
             ?string $comment,
             ?int $length,
             string $type, 
-            ?string $extra
+            ?string $extra,
+            string $ordinal_position
     ) { 
        //
         //save the properties of the capture the default, datatype, is_nullable,
@@ -2580,6 +2703,7 @@ abstract class capture extends column {
         $this->length = $length;
         $this->type = $type;
         $this->extra = $extra;
+        $this->ordinal_position = $ordinal_position;
         //
         //Create the parent column that requires the dbname, the ename and the 
         //column name  
@@ -2651,9 +2775,10 @@ class primary extends capture {
             ?string $comment,
             ?int $length,
             string $type,
-            ?string $extra
+            ?string $extra,
+            string $ordinal_position
     ) {
-        parent::__construct($entity, $name, $data_type, $default, $is_nullable, $comment, $length, $type, $extra);
+        parent::__construct($entity, $name, $data_type, $default, $is_nullable, $comment, $length, $type, $extra, $ordinal_position);
     }
 
     //
@@ -2705,9 +2830,10 @@ class attribute extends capture implements expression {
             ?string $comment,
             ?int $length,
             string $type,
-            ?string $extra
+            ?string $extra,
+            string $ordinal_position
     ) {
-        parent::__construct($entity, $name, $data_type, $default, $is_nullable, $comment, $length, $type, $extra);
+        parent::__construct($entity, $name, $data_type, $default, $is_nullable, $comment, $length, $type, $extra, $ordinal_position);
     }
 
     //Yieldin an attribute yields itself
@@ -2834,12 +2960,13 @@ class foreign extends capture implements ilink{
             ?int $length,
             string $type,
             ?string $extra,
+            string $ordinal_position,
             \stdClass $ref
     ) {
         //
         //save the ref 
         $this->ref = $ref;
-        parent::__construct($entity, $name, $data_type, $default, $is_nullable, $comment, $length, $type, $extra);
+        parent::__construct($entity, $name, $data_type, $default, $is_nullable, $comment, $length, $type, $extra, $ordinal_position);
     }
 
     //Only relationhips that link primary and foreig keys are considered
@@ -2941,7 +3068,8 @@ class pointer extends foreign {
             $col->comment, 
             $col->length,
             $col->type,
-            $col->extra,    
+            $col->extra,
+            $col->ordinal_position,    
             $col->ref
         );
     }
@@ -3072,7 +3200,10 @@ trait scalar_trait{
     //String representation of a literal. Note tha there are no quotes, or special
     //processing of empty cases
     function __toString() {
-        return "$this->value";
+       //A string version of a scalar is the string version of its value. For
+        //null cases, its the word null without quotes; otherwise  
+        //it should be enclosed in single quotes as required by mysql
+        return is_null($this->value) ? 'null': "'$this->value'";
     }
     
 }
@@ -3117,41 +3248,6 @@ class scalar implements expression, answer, operand {
     //There are no attributes in a literal 
     function yield_attribute(): \Generator {
         return; yield;
-    }
-}
-
-//Modelling the null value expression. A null is needed for supporting both 
-//caputuring and reporting f data. So, it is both an answer and an operand
-class null_ implements expression, answer, operand{
-    //
-    //Requirements for supporting the get_position() method
-    public /*[row_index, col_index?]*/$position = null;
-    //
-    //This functin is imporant for transferring expression position data 
-    //between expressions, e.g., 
-    //$col->ans->position = $col->exp->get_postion()
-    function get_position(){return $this->position; }
-    //
-    function __construct(){}
-    //
-    //The string version of a null, as required in an sql statement
-    function to_str(): string {
-        return "null";
-    }
-    //There are no entities in a literal null expression
-    function yield_entity(): \Generator {return; yield; }
-
-    //There are no attributes in a null expression
-    function yield_attribute(): \Generator {return; yield; }
-    // 
-    //
-    function __toString() {
-        return $this->to_str();
-    }
-    //
-    //As an operand, a null simplifies to itself
-    function simplify():answer{
-        return $this;
     }
 }
 

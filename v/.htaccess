@@ -1,0 +1,8 @@
+# Make browsers check for a newer copy of the code on every load (they get a
+# quick "not modified" reply when nothing changed), so updated .js/.css/.html
+# files are never replaced by stale cached copies.
+<IfModule mod_headers.c>
+    <FilesMatch "\.(js|mjs|css|html|php)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>

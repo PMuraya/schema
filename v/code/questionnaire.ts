@@ -1,5 +1,8 @@
 //Resolve the mutall error class, plus access to the application url
 import * as schema from "./schema.js";
+import {alias, basic_value} from "../../../schema/v/code/schema.js";
+export {alias}
+
 //
 //A layout is a format for presenting data. It is either labeled or tabular. 
 //Here is data laid out in a label format(similar to how envelops are labeled): 
@@ -30,6 +33,7 @@ export type layout = label|table;
 //checking of the following label components: dbname, ename and cname against 
 //the available databases in the server.
 export type label = [expression, ename, cname, alias?, dbname?];
+
 //
 //Assign Peter Kamau to derive the databases from a server needed for
 //describing this type so that Typescript can check the proper use of
@@ -69,13 +73,6 @@ type ename = string;
 //The column name where the data is stored in an entity
 type cname = string;
 //
-//An alias ia an id, such that its combination a dbname, ename, and cname is
-//used to form a unique index of an expression The questionnaire loading system
-//requires that all labeled expressions being loaded must be uniquely identified
-//by the dbname/ename/cname/questionnaire combination. An alias is designed
-//as an array to support loading of hierarchical data.
-export type alias = Array<schema.basic_value>;
-//
 //An expression is the data to be stored in the database. It may be the simple
 //basic type or a named function implemented in PHP
 export type expression = 
@@ -87,8 +84,11 @@ export type expression =
     //reference to a PHP class and the arguments should match those of the 
     //(class) constructor
     |[class_name:string, ...args:any]
+    //
+    //... or an object, representing the answer of writing to a database
+    |{value:basic_value}
 
-    //Add examples of typical usage of a label
+    //Add examples v typical usage of a label
     
 //-------------------------------------------------------------------
 //    
@@ -114,32 +114,28 @@ export interface table  {
     args:Array<any>
 }
 
-//The table layout associate with a matrix of basic values
+//The table layout associated with a matrix of basic values
 export interface matrix extends table{
     class_name:'\\mutall\\capture\\matrix';
     args:[
         //
         //The table's name, used in formulating lookup expressions    
-        /*tname:*/ string,
+        tname: string,
         //
         //The table's header as an array of colum names (implicitky 
         //indexed by their positions). An empty list means that columns will be
         //idenfied by thier index positions     
-        /*cnames:*/ Array<string>,
+        cnames:Array<string>,
         //    
         //A table's body of data, as a double array of basic values    
-        /*body*/ Array<Array<schema.basic_value>> ,
+        body:Array<Array<schema.basic_value>> ,
         //
         //Where does the body start, an optional numbe which if ommited is
         //set to 0     
-        /*$body_start*/number?
+        $body_start?:number
     ]
 }
-
-
-
 //
-
 //The output from loading a questionnaire is the Imala data structure.
 //The structure is either...
 export type Imala = 
@@ -147,14 +143,16 @@ export type Imala =
   //...a list of syntax errors...
   {class_name:'syntax', errors:Array<string>}
   //
-  //..or runtime result from loading artefacts that are ....
+  //..or runtime result
   |{  
-        class_name:'runtime', 
+        class_name:'runtime',
+        //
+        //The runtime result is derived from loading artefacts that are .... 
         //
         //...independent of data tables in the questionnaire
         labels:Array<label>,
         //
-        //...dependent of the tables 
+        //...dependent of the tables being loaded 
         tables:Array<{
             //
             //Name of the table
@@ -165,6 +163,10 @@ export type Imala =
             //
             //A sample of the top 3 rows to reveal row based reaults 
             rows:Array<label> 
-        }>
+        }>,
+        //
+        //This is a summary of the runtime result. The result is either
+        //ok, or a detailed report as html text of whatevr error may have occurred 
+        summary:'ok'|string
    }
             

@@ -25,7 +25,7 @@ include_once 'sql.php';
 */
 class questionnaire extends schema {
     //
-    //The inputs that need to be exported as an array ot layouts. See 
+    //The inputs that need to be exported as an array of layouts. See 
     //questionnaire.ts for definition of a layout.
     public array /*<layouts>*/ $layouts;
     //
@@ -93,26 +93,31 @@ class questionnaire extends schema {
       ..or the result of loading table dependent or independent artefacts
       |{  class_name:'runtime', 
           labels:Array<label>, 
-          tables:Array<{tname:string, errors:int, rows:Array<label>}>
+          tables:Array<{tname:string, errors:int, rows:Array<label>}>,
+          summary:'ok'|string
        }
     where:-
         label = [\capture\expression, ename, cname,  alias?, dbname?] 
     
     Assume the log and error files are specified relative to the root     
     */  
-    function load(array $layouts, string $log_file=null, string $error_file=null)/*:questionnaire.Imala*/ { 
+    function load(
+        array $layouts, 
+        string $log_file='log.xml', 
+        string $error_file='errors.html')/*:questionnaire.Imala*/ { 
         //
         //Set the log and error files
-        $this->log_file = $this->get_full_path($log_file, 'log.xml');
-        $this->error_file = $this->get_full_path($error_file, 'error.html');
+        $this->log_file = $log_file;
+        $this->error_file = $error_file;
         //
+        //Save the layot for fut+re acces
         $this->layouts= $layouts;
         //
         //Create the requested (xml) file for logging progress
-        $log = (log::$current = new \mutall\log($this->log_file));
+        $log = (log::$current = new \mutall\log(schema::resolve_filename($log_file)));
         //
         //Use the correct error file to open a stream
-        $this->error_stream = fopen($this->error_file, "w");
+        $this->error_stream = fopen(schema::resolve_filename($error_file), "w");
         //
         //Compile the inputs (used to create this questionnaire) to produce 
         //active milk (rather than static) tables and artefacts
@@ -125,6 +130,7 @@ class questionnaire extends schema {
             //(typically in Javascript).
             $errors = array_map(fn($error) => "$error", $syntax_errors);
             //
+            //Return the syntax error report
             return ['class_name' => 'syntax', 'errors' => $errors];
         }
         //
@@ -176,8 +182,12 @@ class questionnaire extends schema {
         //Close the error log file
         fclose($this->error_stream);
         //
+        //Convert the label and table results to a much simpler summary report 
+        //in html. The summary is either  an 'ok' or an error message as a html text. 
+        $summary/*:'ok'|string*/ = $this->get_summary($label_results, $table_results);
+        //
         //Compile the processed milk, Imala, from and runtime results
-        $result = [
+        $imala/*:Imala*/ = [
             //
             //Yes, these are runtime results.
             'class_name' => 'runtime',
@@ -186,50 +196,65 @@ class questionnaire extends schema {
             "labels" => $label_results,
             //
             //Place the table dependent results here
-            "tables" => $table_results
+            "tables" => $table_results,
+            //
+            //A summary of the klabel and table results
+            "summary"=>$summary
         ];
         //
-        //Otherwise return it raw
-        return $result;
+        //Return the runtime result
+        return $imala;
     }
     
-    function get_full_path(string|null $path, string $filename):string{
-        //
-        //Respect the path if it is already known; otherwise construct the 
-        //default version
-        $mypath = $path ?? (dirname($_SERVER['SCRIPT_FILENAME']) .'/'.$filename);
-        //
-        return $mypath;
-    }
-
     //This is the most common way of loading data to a database. It is an 
     //extension of the basic load process but returns a html report -- rather than
-    //a structure outut that needs decoding.
+    //a structure output that needs decoding.
     function load_common(
         //
         /* Array of layouts*/
         array $layouts,    
         //
         //Log the loading process in this xml file    
-        string $logfile=null, 
+        string $logfile='log.xml', 
         //
         //Log the runtime errors in this text file    
-        string $error_file=null
+        string $error_file='errors.html'
     ):string /*'ok'|html_report*/{
         //
         //Do the basic load
-        $Imala = $this->load($layouts, $logfile, $error_file);
+        $imala = $this->load($layouts, $logfile, $error_file);
         //
-        //Convert the Imala to a summary report in html
-        return $this->get_summary($Imala);
+        //Report syntax errors, if any. The structiure for synntx errors
+        //type syntax = {class_name:'syntax', errors:Array<Error>>}
+        if ($imala['class_name']==="syntax") {
+            //
+            //Compile the syntax error message to a html string
+            $msg = "Syntax errors<br/>"
+               .implode("<br/>",
+                    array_map(
+                        fn($error)=>"$error", 
+                        $imala['errors']
+                    )     
+                );
+            //
+            //There cannot be runtime errors if we have syntax ones
+            return $msg;
+        }   
+        //
+        //$imala must be a runtime result, return its summary
+        return $imala['summary'];
     }
+    //
     
     //Load user inputs from a crud page and return an Imala fit for
     //updating the page
     function load_user_inputs(array $layouts):array/*library.Imala*/{
         //
         //Perform the basic load operation with default values
-        $Imala= $this->load($layouts);
+        $result= $this->load($layouts);
+        //
+        //Destructure rsult to get the Imala
+        list($summary, $Imala) = $result;
         //
         //Convert the Imala result from the questionaire.Imala to 
         //library.Imala format
@@ -281,7 +306,7 @@ class questionnaire extends schema {
         foreach($labels as $label){
             //
             //Destructure the label to reveal its constituents
-            list($dbname, $ename, $alias, $cname, $ans) = $label;
+            list($ans, $ename, $cname, $alias, $dbname) = $label;
             //
             //Use the cname to verify the the label refers to a primary key
             //(just to appease the error checker by using all declared variables)
@@ -320,48 +345,20 @@ class questionnaire extends schema {
         return ['class_name'=>'runtime', 'result'=>$entries];    
     }
 
-    //Convert the Imala structure to a summary report in html. Look at the
-    //description of the output of questionnaire::load() to see the 
-    //structure of Imala. In general
-    //type Imala = syntax|runtime 
-    private function get_summary(array $result):string{
-        //
-        //Report syntax errors, if any. The structire for synntx errors
-        //type syntax = {class_name:'syntax', errors:Array<Error>>}
-        if ($result['class_name']==="syntax") {
-            //
-            //Compile the syntax error message to a html string
-            $msg = "Syntax errors<br/>"
-               .implode("<br/>",
-                    array_map(
-                        fn($error)=>"$error", 
-                        $result['errors']
-                    )     
-                );
-            //
-            //There cannot be runtime errors if we have syntax ones
-            return $msg;
-        }
-        //
-        //Imala must be a runtime report; it is an error if not. The structure of
-        //runtime result is:-
-        //type runtime = {class_name:'runtime', labels:Array<label>, tables:Array<table>}
-        //where
-        //type table = {tname:string, errors:int, rows:Array<label>}
-        //NB. Typescript has no notion of indxed types; the closest match is 
-        //an object
-        if ($result['class_name']!=="runtime")
-            throw new \Exception("Syntax or runtime errors expected");
+    //Simplify Array<label> and Array<{tname:string, errors:int, rows:Array<label>}> 
+    //results to a simple 'ok' string if there are no errors or a detailed
+    //report in as html text
+    private function get_summary(array /*<label>*/ $labels, array/*table*/ $tables):string/*'ok'|report*/{
         //
         //Output table-independent, i.e., label errors -- if any
-        $msg = $this->summarise_labels("Label Layout Errors", $result['labels']);
+        $msg = $this->summarise_labels("Label Layout Errors", $labels);
         //
         //Output table dependent errors. Their structures are defined as
         //type runtime 
         //
         //Isolate tables that have errors
         $tables = array_filter(
-            $result['tables'], 
+            $tables, 
             fn($table)=>$table['answer'] instanceof myerror);
         //
         //Start reporting of table-dependent errors -- if necessary
@@ -382,7 +379,7 @@ class questionnaire extends schema {
                $msg.="There are "
                 .$table['body_errors']
                 ." table body errors<br/>"
-                .'<a href="http://localhost'.$this->error_file.'"'
+                .'<a href="http://localhost'.schema::get_url($this->error_file).'"'
                 .">Open this link to see them</a>";
             } 
         }
@@ -399,9 +396,9 @@ class questionnaire extends schema {
         //answer )
         $flabels = array_filter(
             $labels, 
-            fn($label)=>$label[4] instanceof myerror);
+            fn($label)=>$label[0] instanceof myerror);
         //
-        //Return an empty string of there are no errors
+        //Return an empty string if there are no errors
         if (count($flabels)===0) return "";    
         //
         //Otherwise, compile the report message
@@ -420,7 +417,7 @@ class questionnaire extends schema {
     private function stringify_labels(array $label):string{
         //
         //Destructure the label
-        list($dbname, $ename, $alias, $cname, $answer) = $label;
+        list($answer, $ename, $cname, $alias, $dbname) = $label;
         //
         //The data type for the answer is myerror which is an expression with the 
         //only useful key being msg
@@ -530,7 +527,7 @@ class questionnaire extends schema {
                 $artefact->save_cross_members = $cross_member;
                 //
                 //Insert or update the artefact, ignoring the results until
-                //after all the saves. Saving updates the xml log aswell as 
+                //after all the saves. Saving updates the xml log as well as 
                 //writing to the database
                 $artefact->save($row);
                 //
@@ -555,7 +552,7 @@ class questionnaire extends schema {
             foreach($artefact->yield_labels() as $label){
                 array_push($labels, $label);
             }
-        };
+        }
         //
         //Return the results
         return $labels;
@@ -596,7 +593,7 @@ class questionnaire extends schema {
     //the referenced artefact.
     private function compile_label(array $label, array &$errors): void {
         //
-        //The structure of comprises of at most 5 elements and at least 3 in
+        //The structure of label comprises of at most 5 elements and at least 3 in
         //this order:-
         //$exp, $ename, $cname, $alias, $dbname
         //The justification is that often we use the default alias, [], and working
@@ -604,11 +601,11 @@ class questionnaire extends schema {
         try {
             list($Iexp, $ename, $cname) = $label;
         } catch (\Exception $ex) {
-            $errors[] = new myerror($ex->getMessage() . " It may be that label " . json_encode($label) . " has less than 5 elements");
+            $errors[] = new myerror($ex->getMessage() . " It may be that label " . json_encode($label) . " has less than 3 elements");
             return;
         }
         //
-        //Create a capture expression using the static label value
+        //Create a capture expression using the static label's value
         $exp = \mutall\capture\expression::create($Iexp);
         //
         //If the expression is an error, add it to the collection for reporting
@@ -622,10 +619,12 @@ class questionnaire extends schema {
             $errors[]="Table '{$exp->tname}' does not exist";
         }    
         //
-        //Set the database name, either from the label, or use the default one
+        //Set the database name, either from the label, or use the default one 
+        //provided with the questionnaire construction
         $dbname = isset ($label[4]) ? $label[4]: $this->dbname;
         //
-        //The named database must exist; open it in full mode
+        //The named database must exist; open it in full mode (not in the non-expanded
+        //mode used for simply retrieving sql data)
         $dbase = $this->open_dbase($dbname);
         //
         //The named entity must be in the database
@@ -641,7 +640,8 @@ class questionnaire extends schema {
             return;
         }
         //
-        //The 3rd label argument is the alias -- if it is set
+        //The 3rd label argument is the alias -- if it is set; the default is an 
+        //empty list
         $alias = isset($label[3]) ? $label[3]: [];
         //
         //The alias data type must be an array
@@ -665,7 +665,9 @@ class questionnaire extends schema {
         }
         //
         //Save the expression under the named column. Overwriting is an
-        //indicator of some potential problem.
+        //indicator of some potential problem. For instance, when one expression
+        //can be associated with one unique ename/cname/alias combination, raising
+        //ambiguity.
         if (isset($artefact->columns[$cname]->exp)) {
             $errors[] = new myerror(
                     "This column $dbname.$ename.$cname for alias "
@@ -676,7 +678,8 @@ class questionnaire extends schema {
         $artefact->columns[$cname]->exp = $exp;
         //
         //Set the booking status of this expression. An artefact is not booked
-        //by us if it's primary key is specified from the labeled input
+        //by us if it's primary key is specified from the labeled input.
+        //?????????????????????????
         $this->booked = $cname === $ename ? false : true;
     }
 
@@ -783,7 +786,7 @@ namespace mutall\capture;
         //member columns; otherwise it is false.
         public bool $save_cross_members;
         //
-        //The insert statement for creatting new records
+        //The insert statement for creating new records
         public insert $insert;
         //
         //The result of saving an artefact
@@ -816,7 +819,7 @@ namespace mutall\capture;
             //Set the columns of all the artefacts (before using them).
             //This is necessary because artefacts inherit \table which, from
             //the way it is constructed, does not initiallize columns.
-            //Note that hese are columns in teh capture (rather than schema) 
+            //Note that these are columns in theh\ capture (rather than schema) 
             //namespace. PHP is not strict enough about array<\colums>
             //and array<capture\mutall\columns>. NB: capture\mutall\column extends \mutall\columns, so
             //the assignment of array<\colums> to array<capture\mutall\columns> is not
@@ -832,13 +835,13 @@ namespace mutall\capture;
             );
         }
 
-        //Returns the primary key of an artefact
+        //Returns the primary key column of an artefact
         function pk(): column {
             //
-            //Get the primary key field'sname
+            //Get the primary key field's name
             $fname = $this->source->name;
             //
-            //Rturn the matching primary key column
+            //Return the matching primary key column
             return $this->columns[$fname];
         }
         
@@ -1015,13 +1018,13 @@ namespace mutall\capture;
             //Compile the label as:-
             //[dbname, ename, alias, cname, cAns]
             $label = [
+                $column->answer,
+                $this->source->name,
+                $column->source->name,
+                $this->alias,
                 //NB. source::dbase is protected, source->dbase->name is 
                 //unreachable, so use dbname instead
                 $this->source->dbname,
-                $this->source->name,
-                $this->alias,
-                $column->source->name,
-                $column->answer
             ];
             //
             //Expand the result
@@ -1064,7 +1067,7 @@ namespace mutall\capture;
                     fn($col) => $col->source instanceof \mutall\foreign
             );
             //
-            //For each foreigner, do the home and away key bindings
+            //For each foreigner, do bind the away component to the nearest artefact
             foreach ($foreigners as $foreigner) {
                 //
                 //Use the source of this column (it must be a foreigner) to get the
@@ -1081,30 +1084,27 @@ namespace mutall\capture;
                 //formulate the source alias
                 if ($foreigner->source->is_hierarchical()) {
                     //
-                    //We have a hierarchial situation
-                    //
-                    //The source alias is the parent of the given one, if valid
-                    //
-                    //The aliased entity has no parent
-                    if (count($alias) === 0) {
-                        $foreigner->nearest = new myerror("Missing parent of {$foreigner->source->ename}");
-                        //
-                        continue;
-                    }
-                    //
-                    //Drop the last array suffix to get the parent alias as the source
-                    $source_alias = array_slice($alias, 0, count($alias) - 1);
-                } else {
-                    //
-                    //We have a non-hierarchical case.
+                    //The source alias in this hierarchical situation is the the
+                    //parent of the given alias -- if ineeded there is a parent;
+                    //otherwise it is null. NB. The parebnt alias of [1,2,3] is [1,2]
+                    $source_alias = count($alias) === 0 
+                        ? null
+                        : array_slice($alias, 0, count($alias) - 1);
+                }
+                //
+                //We have a non-hierarchical case.
+                else {
                     //
                     //The source alias is the same as the given one
                     $source_alias = $alias;
                 }
                 //
-                //Get the nearest artefact. It must not be ambiguous. 
-                //If there is none, return a (missing data) error
-                $foreigner->nearest = $foreigner->get_nearest_artefact($away, $source_alias);
+                //If the source alias is not defined, then the nearest artefact to
+                //this foreigner is a root artefact; otherwise search  for amongst
+                //the current collection of artefacts
+                $foreigner->nearest = $source_alias===null 
+                    ? new root($away)
+                    : $foreigner->get_nearest_artefact($away, $source_alias);
             }
         }
 
@@ -1130,12 +1130,12 @@ namespace mutall\capture;
             )
                 return ["type" => HARD_UPDATE, "exp" => $pk];
             //
-            //Use the identifiers to look up this artefact from the database
+            //Use the identifier columns to look up this artefact from the database
             //
             //Make sure that this table's indices property is set; otherwise 
-            //throw an exception
+            //throw an exception. When are the indices set?
             if (!isset($this->indices)) {
-                throw new myerror("Bad data model; no unique indentification indices found for table '$this->name'");
+                throw new myerror("Bad data model; no unique identification indices found for table '$this->name'");
             }
             //
             //Save all the indices of this artefact
@@ -1146,7 +1146,7 @@ namespace mutall\capture;
                     $ans = $index->save($row);
                     //
                     //Save it under the index, for retrieval later, to be used 
-                    //for compiling more helpful error message
+                    //for compiling a more helpful error message
                     $index->ans = $ans;
                     //
                     //Return the result
@@ -1239,11 +1239,34 @@ namespace mutall\capture;
             throw new \Exception("Unusual entity write situation");
         }
     }
+    
+    //The root artefact is important for hierarchical foreign key relationships
+    class root extends artefact{
+        //
+        //The table entity that is the source of data for this artefact
+        public function __construct(\mutall\table $source) {
+            //
+            //A root has no meaningful alias, so you can put anything
+            parent::__construct($source, []);
+            //
+            //A root artefact has only one column: the primary key column
+            $this->columns = [$this->pk()->name=>$this->pk()];
+            //
+            //Set the primary key answer of this root artefact to a scalar of 
+            //null value
+            $this->pk()->answer = new scalar(null);
+        }
+        //
+        //A root has no statements to set
+        function set_statements(): void {
+        }
+        
+    }
+       
 
 //The data capture column extends the root column with an alias and a data 
 //source of the same type as the root version
     class column extends \mutall\column {
-
         //
         //The (root) source of data for this column 
         public \mutall\column $source;
@@ -1257,14 +1280,14 @@ namespace mutall\capture;
         public expression $exp;
         //
         //This the simplified form of this column's expression during save 
-        //operation. For instance the anwser of simplifying new lookup('msg', 'date') 
+        //operation. For instance the answer of simplifying new lookup('msg', 'date') 
         //may be a simple scalar, new scalar("2020-12-01"). Typically this is set
         //on a record by record case
         public /* ans */ $answer = null;
         //
         //Holder for the (scalar) value, e.g., #2020-12-01', that is bound to a 
         //prepared statement. It is initialized to null to make the property a 
-        //referencce available. Typically this is set just before excuting a prepared
+        //referencce available. Typically this is set just before executing a prepared
         //statement
         public /* basic_value */ $scalar = null;
 
@@ -1286,7 +1309,7 @@ namespace mutall\capture;
             parent::__construct($parent, $name);
         }
 
-        //Writing a column depends on its type. This function is the main evidence
+        //Writing a column depends on its source. This function is the main evidence
         //that our OO model comprising of a database-entity-column-artefact needs
         //revision. For instance, capture/artefact does not extend a /table as 
         //one would expect. Instead, capture/artefact has a /table source. 
@@ -1297,11 +1320,13 @@ namespace mutall\capture;
             //Do the writing, according to the source column.
             $exp = match(true){
                 //
-                //Write an attribute involves simplifying its input/capture 
+                //Writing an attribute involves simplifying its input/capture 
                 //expresssion and returning the output version
                 $this->source instanceof \mutall\attribute => $this->write_attribute($row),
                 //
-                //Write a foreign key column
+                //Write a foreign key column must exploit the fact that foreign keys
+                //have already been linked to their referennced artefacts via the
+                //nearest property.
                 $this->source instanceof \mutall\foreign => $this->write_foreign($row),
                 //
                 //Write the primay key column, by saving indices
@@ -1316,7 +1341,7 @@ namespace mutall\capture;
                 )
             };
             //
-            //Set the scalar value to support binding of sql statements
+            //Set the scalar value to support binding of sql statements. 
             if ($exp instanceof scalar) $this->scalar = $exp->value;
             //
             //Set the answer to support testing of whether the scalar is valid or not
@@ -1336,8 +1361,9 @@ namespace mutall\capture;
             if (!is_null($this->answer)) return $this->answer;
             //
             //Ensure that the attribute's size for identifiers
-            //is less or equal to the size of the column. 
-            if (
+            //is less or equal to the size of the column. Im having a data size
+            //mismatch between php and js. Further investigation needed
+            /*if (
                 isset($this->exp) 
                 && $this->exp instanceof scalar 
                 && $this->source->data_type === "varchar" 
@@ -1345,15 +1371,15 @@ namespace mutall\capture;
                 && ($size = strlen(strval($this->exp->simplify()))) > $this->source->length
             ){
                 $exp = new \mutall\myerror(
-                    "The size of column " 
+                    "The size of column '" 
                     . $this->source->full_name()
-                    . "is $size which is larger than " 
+                    . "' is $size which is larger than " 
                     . $this->source->length);
             }
             //
             //If the expression is set, simplify it
-            elseif (isset($this->exp)) {
-                $exp = $this->exp->simplify();
+            else*/if (isset($this->exp)) {
+                $ans = $this->exp->simplify();
             }
             //
             //The attribute's value not set; try the default.
@@ -1363,7 +1389,7 @@ namespace mutall\capture;
             ) {
                 //
                 //Parse the default value to get an expression.
-                $exp = $this->parse_default($this->source->default);
+                $ans = $this->parse_default($this->source->default);
             }else {
                 //
                 //The attribute value is missing
@@ -1372,13 +1398,13 @@ namespace mutall\capture;
                 $ename = $this->entity->name;
                 //
                 //Create an erroneous expression for missing data 
-                $exp = new \mutall\myerror(
+                $ans = new \mutall\myerror(
                         "Attribute $ename.$this->name's data is missing"
                 );
             }
             //
-            //Return the expression
-            return $exp;
+            //Return the answer
+            return $ans;
         }
 
         //This is a scaled down version of 'parsing of default values'
@@ -1574,8 +1600,9 @@ namespace mutall\capture;
             //
             return $exp;
         }
-        
-        //Write the foreign key column
+        //
+        //Write the foreign key column, bearin in mind that thos column is linked 
+        //to the nearest artefact via the 'nearest' property
         private function write_foreign(/* row|null */$row):ans{
             //
             //Match the nearest artefact. 
@@ -1591,6 +1618,17 @@ namespace mutall\capture;
                 //latter. This is not the case, hence the orring operation.
                 $this->nearest instanceof \myerror, 
                 $this->nearest instanceof myerror => $this->nearest,
+                //
+                //Consider the case similar to an attribute: the expression has 
+                //been set from a label's value.
+                //
+                //If the expression is set (from label specification) then the
+                // desired answer is the simplified form. At this time you should
+                //also verify that 'nearest' is null. If not, then ensure the
+                //primary key of that nearest referemced artefact is set to the
+                //same primary key as this column. Not a very common scenario but 
+                //a possibility worth considering in the next version
+                isset($this->exp) =>$this->exp->simplify(),
                 //
                 //If the answer of this nearest artefact is not set, then something is 
                 //wrong with the sorting order
@@ -2289,7 +2327,7 @@ class scandisk extends table{
     //The fileno is an index of the scanned file withing a folder, starting 
     //from where 1. In the context of mashamba, it is used for page numbering.
     function get_header_columns(): array /* <cname> */{
-        return ['filename', 'create_date', 'modify_date', 'size', 'pageno'];
+        return ['filename', 'create_date', 'modify_date', 'size', 'pageno', 'content'];
     }
     //
     //Override the read() method with scan_folder to yield the propeties of
@@ -2305,7 +2343,7 @@ class scandisk extends table{
     //of files in that folder from all the subdirectories there under
     function scan_folder(string $folder):\Generator /*Array<string>*/{
         //
-        //Complete the path for scanning, starying from the  root directory
+        //Complete the path for scanning, starting from the  root directory
         $path = $_SERVER['DOCUMENT_ROOT'].$this->home.$folder;
         //
         //Scan the disk and get rid of the dots that scandir() picks up in 
@@ -2356,8 +2394,11 @@ class scandisk extends table{
         //Retrieve the date of last modification, compatible with mysql
         $modify_date = date("YY-mm-dd:i:s", $file->getMTime());
         //
+        //Get the contents of the file
+        $content = file_get_contents($full_path);
+        //
         //Yield the file properties, following the scandisk header
-        yield [$full_path, $create_date, $modify_date, $size, $pageno];
+        yield [$full_path, $create_date, $modify_date, $size, $pageno, $content];
         //
         //Increase the page counter
         $pageno++;
@@ -2541,7 +2582,7 @@ class scandisk extends table{
             try {
                 //Formulate the function and return it......
                 return new $fname(...$args);
-            } catch (Exception $ex) {
+            } catch (\Exception $ex) {
                 return new myerror("Function error in '$fname': " . $ex->getMessage());
             }
         }
@@ -2554,9 +2595,9 @@ class scandisk extends table{
         abstract function pass_integrity(&$error): bool;
     }
 
-//The capture version of a scalar. The scalar version of teh schema namespace
+//The capture version of a scalar. The scalar version of the schema namespace
 //implements an expression interface while that of this namespace extends
-//an actual expression class. However, they implement certain methods teh same 
+//an actual expression class. However, they implement certain methods the same 
 //way, hence the trait. 
     class scalar extends expression implements \mutall\answer {
         //
@@ -2569,6 +2610,8 @@ class scandisk extends table{
             //
             //The data type of a scalar's value should be text, number or boolean. 
             //See PHP  definition of a scalar. Null is not a scalar; it is an object.
+            //But in our thinking, null shpuld be a scalar, so make adjustment
+            //so we can consider null to be a scalar
             if (!(is_scalar($value) || is_null($value))) {
                 throw new \Exception(
                         'The value of a literal must be a scalar or null. Found '
@@ -2583,7 +2626,7 @@ class scandisk extends table{
             parent::__construct();
         }
 
-        //A scalar does not yield any tname
+        //A scalar is a simple expression sonit yields only itself
         function yield_exps(): \Generator {
             yield $this;
         }
@@ -2593,14 +2636,14 @@ class scandisk extends table{
             return true;
         }
         
-        //Simplifying a scalar returns a null if the value is empty
+        //Simplifying a scalar of an empty string ('') returns a scalar of a 
+        //null value
         function simplify():ans{
             //
             //Convert the value to a string, trim it, then test for zero length
-            //If true, return a null; otherwise self
-            return trim(strval($this->value))==='' ? new \mutall\null_(): $this;
+            //If true, return a null scalar; otherwise self
+            return trim(strval($this->value))==='' ? new scalar(null): $this;
         }
-       
     }
 
 //A lookup is an expresion associated with a specified column of a give 
@@ -2674,7 +2717,7 @@ class scandisk extends table{
             }
             //The columns data type is not known
             else {
-                throw new \Exception("Data type for column $cname in table $tname is not expexted");
+                throw new \Exception("Data type for column $cname in table $tname is not expected");
             }
             //
             //Get the current row (a.k.a., barrel) being processed
@@ -2689,13 +2732,13 @@ class scandisk extends table{
             //The current barrel has the data we are looking for. It must
             //have been set by the loop that visited each row of the milk table,
             //otherwise return a null
-            if (!isset($barrel->values[$position])) return new \mutall\null_();
+            if (!isset($barrel->values[$position])) return new scalar(null);
             //
             //Get the basic value at the requested position
             $value = $barrel->values[$position];
             //
             //If the value is null convert it to a null expression
-            if (is_null($value)) return new \mutall\null_();
+            if (is_null($value)) return new scalar(null);
             //
             //if it is a scalar return a scalar
             if (is_scalar($value)) return new scalar($value);
@@ -2854,7 +2897,7 @@ class scandisk extends table{
             $this->msg = $msg;
             parent::__construct();
             //
-            //Save the trace details, we we can track how this error was arrived at
+            //Save the trace details, so we can track how this error was arrived at
             $this->error = new \Error($msg);
         }
 
@@ -2888,10 +2931,9 @@ class scandisk extends table{
     abstract class statement {
 
         //
-        //Types of statements: ormal or prepared
+        //Types of statements: normal or prepared
         const normal = "normal";
         const prepared = "prepared";
-
         //
         //The base of this statement    
         public artefact $artefact;
@@ -2905,6 +2947,9 @@ class scandisk extends table{
         //The columns of this statement that must be bound
         //before this statement is executed
         public array /* <column> */$columns;
+        //
+        //The string veresion of a statement
+        public string $stmt;
 
         //Construct an sql statement base on the aliased entity, i.e., artefact. 
         function __construct(artefact $artefact) {
@@ -2929,19 +2974,17 @@ class scandisk extends table{
             //
             //Prepare the statement and set the handle
             $this->handle = $this->prepare_statement();
-            //
-            //Use the handle to bind parameters
-            $this->bind_parameters();
+            
         }
 
-        //Prepare this statement and return te PD version
+        //Prepare this statement and return statement handle
         function prepare_statement(): \PDOStatement {
             //
             //Get the sql text fit for preparing this statement. Yes, a prepared,
             //rather than ordinary statement is rquired.
             $this->stmt = $this->sql($this->columns, true);
             //
-            //Prepare its pdo sttaement
+            //Prepare its pdo statement
             $handle = $this->pdo->prepare($this->stmt);
             //
             return $handle;
@@ -2992,21 +3035,43 @@ class scandisk extends table{
         //target non-cross member columns only
         abstract function is_valid(column $column): bool;
 
-        //Bind the all the parameters of this statement
-        function bind_parameters() {
+        //Bind the all the values of this statement
+        function bind_values() {
             //
             //Bind the column selection parameters to their scalar values
             foreach ($this->columns as $column) {
                 //
                 //Bind the named column 
-                $this->bind_parameter(":{$column->source->name}", $column->scalar);
+                $this->bind_value(":{$column->source->name}", $column->scalar);
+            }
+        }
+        
+        //
+        //Bind the given parameter to the given variable
+        function bind_value(string $parameter, $variable): void {
+            //
+            if (!$this->handle->bindValue(
+                //    
+                $parameter,
+                //    
+                $variable,
+                //
+                //Handle null values specially; all other types are assumed to be
+                //strings. 
+                is_null($variable)||$variable=='null' ? \PDO::PARAM_NULL : \PDO::PARAM_STR, 
+                //
+                //What is the importamce of these?
+                //int $length = ? , 
+                //mixed $driver_options = ? 
+            )) {
+                throw new \Exception("Unable to bind parameter $parameter in {$this->stmt}");
             }
         }
 
         //Execute a statement using a prepared or normal statement to return an 
         //expression as the result. The prepared version is valid
         //only when all the columns bound to parameters of this statement are
-        //valid. Typically the result is a primary key value, error, or \null
+        //valid. Typically the result is a primary key value scalar, myerror
         function execute(): ans {
             //
             //Collect the result for saving all the columns bound to this 
@@ -3026,18 +3091,24 @@ class scandisk extends table{
             if ($all_valids == 0) {
                 //
                 //Handle the case of empty inputs. Only for update is this
-                //not an error
+                //not an error, e.g., when we use a primary key to update cross members
                 return $this->handle_empties();
             }
             //
             //The bound columns are fewer than expected; handle this situation 
-            //depending the the statement type. Fore select,this is definitely
-            //an error. For update and insert, use a non prpeared statement  to 
-            //proceed
+            //depending on the statement type. For select, this is definitely
+            //an error. For update and insert, use a non prepared statement  to 
+            //proceed, thus ignoring the unbounded columns. If the operation succceds
+            //without the mising columns, then wll and good.
             if ($all_valids < count($this->columns)) return $this->handle_fewer ();
             //
-            //Execute the prepared statement and return ok=true when successful;
-            //otherwise set ok to false
+            //Bind the values
+            //
+            //Bind the parametrized values
+            $this->bind_values();
+            //
+            //Execute the prepared statement and return true when successful;
+            //otherwise return false
             $ok = $this->handle->execute();
             //
             //Check the results and proceed accordingly
@@ -3103,50 +3174,7 @@ class scandisk extends table{
             //
             return $this->handle_success($result);
         }
-
-        //
-        //Bind the given parameter to the given variable
-        function bind_parameter(string $parameter, &$variable): void {
-            //
-            if (!$this->handle->bindParam(
-                //    
-                $parameter,
-                //    
-                $variable
-                //
-                //All mysql paremeters are assumed to be of type string
-                //int $data_type = PDO::PARAM_STR, 
-                //
-                //What is the importamce of these?
-                //int $length = ? , 
-                //mixed $driver_options = ? 
-            )) {
-                throw new \Exception("Unable to bind parameter $parameter in {$this->sql()}");
-            }
-        }
-
-        //
-        //How to export data using a statement
-        function export(): expression {
-            //
-            //Decide which form of execute you want -- prepaed or normal 
-            //query
-            try {
-                if ($prepared) {
-                    $this->handle->execute();
-                } else {
-                    $pdo->query($sql);
-                }
-                //
-                $result = $this->get_result();
-            } catch (Exception $ex) {
-                $result = new myerror($msg);
-            }
-
-            //Return the result
-            return $result;
-        }
-
+       
     }
 
     //Modelling the prepared and normal insert statements as a function of all
@@ -3167,7 +3195,7 @@ class scandisk extends table{
         //
         //INSERT INTO $ename ($cname, ...) VALUES($string, ...)
         //
-        //The string values may be either acutal or paremeter markers -- depending
+        //The string values may be either actual or parameter markers -- depending
         //on whether we want a prepared statement or not
         function sql(array $columns, bool $prepared): string {
             //
@@ -3257,14 +3285,14 @@ class scandisk extends table{
 
         //
         //Implement the required (abstract) method. Its a sign of a problem
-        //if you ever call this method. Why? Because get_columns is implemeneted
+        //if you ever call this method. Why? Because get_columns is implemented
         //directly for the select case
         function is_valid(column $col): bool {
-            throw new Exeption("A call to this method 'is_valid' for column '$col->name'is not expected");
+            throw new \Exception("A call to this method 'is_valid' for column '{$col->name}'is not expected");
         }
 
         //The sql text of a select statement in the context of data 
-        //capture tries to retrieve a primary key for a know set of
+        //capture tries to retrieve a primary key for a known set of
         //indexing column values, i.e.,
         //SELECT $p FROM $ename WHERE $indexers
         function sql(array $columns, bool $prepared): string {
@@ -3278,11 +3306,27 @@ class scandisk extends table{
             //...build the where conditions.
             foreach ($columns as $col) {
                 //
+                //A simple condition woud simply be: $cname=$value where $value is 
+                //an actual value or parameter name -- depending on whether the
+                //requied is a prepared statement or not. This condition will fail
+                //if the value of the column is null. To take care of this the 
+                //condition is modified as follows, an idea suggested by ChatGPT
+                //($cname=$value) or ($cname is null and $value is null)
+                //
+                //Get the column name
+                $cname = "`{$col->name}`";
+                //
                 //Compile an ordinary or parametrized value
                 $value = $prepared ? ":$col->name" : "'{$col->scalar}'";
                 //
-                //Create a where clause in the form, e.g., "`cname`= '1'";
-                $condition = "`$col->name`=$value";
+                //Create a condition clause that takes care of null values. It is base
+                //on the 3 state outut for bollean expressions: true, false and unknowm:
+                //mysql evaluates $name=$value to 
+                // - unknown if any of the comparands is null; 
+                // - unknown or true to true
+                // - unknown or false to unknown
+                // - unknown or unknown to unknown 
+                $condition = "(($cname = $value) or ($cname is null and $value is null))";
                 //
                 //push the new "where" into the array
                 $conditions[] = $condition;
@@ -3292,8 +3336,8 @@ class scandisk extends table{
             //clause string 
             $where = implode(' and ', $conditions);
             //
-            //Formuate tehsql statement to test for existence of abscence of a record
-            return "SELECT\n"
+            //Formuate the sql statement to test for existence of abscence of a record
+            $stmt = "SELECT\n"
                     //
                     //Ensure this is the primary key
                     . "\t$this->artefact.`{$this->artefact->source->name}`\n"
@@ -3301,12 +3345,13 @@ class scandisk extends table{
                     . "\t$this->artefact\n"
                 . "WHERE\n"
                     . "$where";
+            return $stmt;
         }
 
         //A select statement used by an index for retriving an identified record
         //cannot be empty.
         function handle_empties(): ans {
-            return new myerror("Select statement for index '$this->index' has no columns");
+            return new myerror("Select statement for index '$this->index' returns no data");
         }
 
         //Handle the cases where the number of bound columns is fewer than
@@ -3323,14 +3368,14 @@ class scandisk extends table{
             $names = array_map(fn($col) => $col->name, $columns);
             //
             //Convet the name array text
-            $strs = json_encode($names);
+            $strs = join(',', $names);
             //
             return new myerror(
-                    "Incomplete index. Data for columns, $strs, is missing or erroneous"
+                    "Incomplete index. Data for columns, [$strs], is missing or erroneous"
             );
         }
 
-        //For a successful select, return the result ot the select. Its ether the
+        //For a successful select, return the result of the select. Its either the
         //primary key scalar or a null if no record selected
         function handle_success(\PDOStatement $stmt): ans {
             //
@@ -3340,7 +3385,7 @@ class scandisk extends table{
             //
             //Return a null expresssion, if the result is empty
             if (count($result) == 0)
-                return new \mutall\null_();
+                return new scalar(null);
             //
             //It is an error to return more than one value
             if (count($result) > 1)
@@ -3384,12 +3429,12 @@ class scandisk extends table{
             parent::__construct($artefact);
         }
 
-        //Override the binding of parameters to add the one for building the 
+        //Override the binding of values to add the one for building the 
         //where clause
-        function bind_parameters() {
+        function bind_values() {
             //
             //Bind the column selection parameters to their scalar values, as usual
-            parent::bind_parameters();
+            parent::bind_values();
             //
             //Then...
             //
@@ -3399,7 +3444,7 @@ class scandisk extends table{
             $pk = $this->artefact->pk();
             //
             //Bind the primary key scalar, under the matching parameter name
-            $this->bind_parameter(":$pk->name", $this->artefact->pk()->scalar);
+            $this->bind_value(":$pk->name", $this->artefact->pk()->scalar);
         }
 
         //A column is considered valid for binding in an update statement 
@@ -3578,7 +3623,7 @@ class scandisk extends table{
             //
             //Compile the partial name of this index; it is used for xml 
             //reporting.
-            $partial_name = "{$artefact->source->name}.$name";
+            $partial_name = "index.{$artefact->source->name}.$name";
             parent::__construct($partial_name);
             //
             //Map the matching index column names to those of the current artefact
@@ -3588,7 +3633,7 @@ class scandisk extends table{
             );
         }
         
-        //Representtaion of an index as a string. The full name is derived from 
+        //Representation of an index as a string. The full name is derived from 
         //the indexed artefact
         function __toString() {
             return "$this->artefact.$this->name";
@@ -3601,10 +3646,10 @@ class scandisk extends table{
         //new record or update an existing one.
         function write(/* row|null */$row): ans {
             //
-            //Collect all the invalid scalars (a.k.a., \mutall\capture\myerror or \mutall.myerror) 
-            //of this index. (N.B.: \mutall\capture\myerror does mot extend \mutall.myerror,
+            //Collect all the invalid scalars (a.k.a., \mutall\capture\myerror or \mutall\myerror) 
+            //of this index. (N.B.: \mutall\capture\myerror does mot extend \mutall\myerror,
             //which is really unfortunate -- and calls for a revision of the
-            //inheritance model in future
+            //inheritance model in future)
             $invalids = array_filter(
                 $this->columns,
                 fn($col)=> ($col->answer instanceof myerror) 
@@ -3617,7 +3662,7 @@ class scandisk extends table{
                 //
                 //The invalids are columns, whose answers are errors. Prepare
                 //to report them, with the exact errors (rather than a general 
-                //statement ...are missing or invalid) 
+                //statement such as coulm so and so is missing or invalid) 
                 $col_str = implode(
                     //
                     //Use the comma and line break to separate the columns    
@@ -3627,23 +3672,28 @@ class scandisk extends table{
                     array_map(fn($col) => "'$col->name': '$col->answer'", $invalids)
                 );
                 //
-                //At least one indexing column is erronoeus. The index is unusable.
+                //At least one indexing column is erroneous. The index is unusable.
                 return new myerror(
                      "Unusable index: These are the offending columns and their errors:"
                     . "<br/>$col_str</br/>"
                 );
             }
             //Execute the select statement for this index; the resulting expression
-            //takes one of 3 forms:
-            // - \null_, if the statement suggests the record does not exist
-            // - scalar, if the record exists and therefore has a primary key
+            //takes one of 2 forms:
             // - myerror, if the statement failed to execute for whatever reason
+            //- a scalar, 
+            //      - of value null if the statement suggests the record does not exist
+            //      -of a real value if the record exists and therefore has a primary key
             $result = $this->select->execute();
             //
-            //If a record was retrieved or there was an error then we return the 
-            //result...
-            if (!($result instanceof \mutall\null_))
-                return $result;
+            //If the executed resulted in an error, retturn it
+            if ($result instanceof myerror) return $result;
+            //
+            //The result must be a scalar. Report an error otherwise
+            if (!($result instanceof scalar)) $this->throw_exception('This result is unexpected');
+            //
+            //If the result returned a valid primary key, then return it...
+            if (!is_null($result->value)) return $result;
             //
             //...otherwise we execute the insert statement. NB: the resulting scalar 
             //will be marked with the 'insert' type,just in case we need to know

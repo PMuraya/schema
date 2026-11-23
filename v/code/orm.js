@@ -1,6 +1,6 @@
 //The auto-generated file from mutall_users database
 //
-import * as outlook from "../../../outlook/v/code/outlook.js";
+//(Dates are standardised by the local standardise_date() at the end of this file)
 //
 //Support for javascript/php communication
 import * as server from "./server.js";
@@ -117,7 +117,7 @@ export var databases;
                     //
                     //
                     //Convert date to a format suitable for saving in Mysql 
-                    date: outlook.view.standardise_date(this.date),
+                    date: standardise_date(this.date),
                     //
                     //The user and bsuiness are foreign keys. If their primary keys are
                     //erroneous, then throe the error; otherwise retitn their primary
@@ -136,7 +136,7 @@ export var databases;
                 yield [this.dbname, this.ename, [], 'text', this.text];
                 //
                 //Convert dates before you can use them
-                const date = outlook.view.standardise_date(this.date);
+                const date = standardise_date(this.date);
                 //
                 yield [this.dbname, this.ename, [], 'date', date];
                 //
@@ -338,7 +338,7 @@ export var databases;
                     name: this.name,
                     business_id: this.business_id,
                     cmd: this.cmd,
-                    date: outlook.view.standardise_date(this.date),
+                    date: standardise_date(this.date),
                     venue: this.venue
                 };
             }
@@ -350,7 +350,7 @@ export var databases;
                 //
                 //Ensure thyat the date is a suitable for writing
                 //to the mysql  database. Hint:use teh Luxon library
-                const date = outlook.view.standardise_date(this.date);
+                const date = standardise_date(this.date);
                 //
                 //Yield the start date. 
                 yield [this.dbname, this.ename, [this.name], 'date', date];
@@ -437,8 +437,8 @@ export var databases;
                     name: this.name,
                     business_id: this.business_id,
                     cmd: this.cmd,
-                    start_date: outlook.view.standardise_date(this.start_date),
-                    end_date: outlook.view.standardise_date(this.end_date),
+                    start_date: standardise_date(this.start_date),
+                    end_date: standardise_date(this.end_date),
                     frequency: this.frequency
                 };
             }
@@ -450,10 +450,10 @@ export var databases;
                 //
                 //Ensure thyat the start and dates are a suitable for writing
                 //to the mysql  database before yileding them. Hint:use the Luxon library
-                const start_date = outlook.view.standardise_date(this.start_date);
+                const start_date = standardise_date(this.start_date);
                 yield [this.dbname, this.ename, [this.name], 'start_date', start_date];
                 //
-                const end_date = outlook.view.standardise_date(this.end_date);
+                const end_date = standardise_date(this.end_date);
                 yield [this.dbname, this.ename, [this.name], 'end_date', end_date];
             }
             //Convert a repetive basic event to an editable version
@@ -527,8 +527,8 @@ export var databases;
                 return {
                     name: this.name,
                     business_id: this.business_id,
-                    start_date: outlook.view.standardise_date(this.start_date),
-                    end_date: outlook.view.standardise_date(this.end_date)
+                    start_date: standardise_date(this.start_date),
+                    end_date: standardise_date(this.end_date)
                 };
             }
             //
@@ -575,10 +575,10 @@ export var databases;
                 //
                 //Ensure thyat the start and dates are a suitable for writing
                 //to the mysql  database before yileding them. Hint:use the Luxon library
-                const start_date = outlook.view.standardise_date(this.start_date);
+                const start_date = standardise_date(this.start_date);
                 yield [this.dbname, this.ename, [this.name], 'start_date', start_date];
                 //
-                const end_date = outlook.view.standardise_date(this.end_date);
+                const end_date = standardise_date(this.end_date);
                 yield [this.dbname, this.ename, [this.name], 'end_date', end_date];
                 //
                 //Yield the layout associated with a pointer
@@ -604,3 +604,14 @@ export var databases;
         mutall_tracker.intern = intern;
     })(mutall_tracker = databases.mutall_tracker || (databases.mutall_tracker = {}));
 })(databases || (databases = {}));
+function standardise_date(date) {
+    //
+    //A missing date stays missing
+    if (date === null)
+        return null;
+    //
+    //Take the date part of the ISO string, e.g., "2023-01-27T00:12:00.000Z"
+    //gives "2023-01-27"
+    const iso = date.toISOString();
+    return iso.split("T")[0];
+}

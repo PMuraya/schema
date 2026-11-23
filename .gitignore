@@ -3,3 +3,13 @@ v_1/
 v_2/
 v_3/
 v/test/
+# Dependencies, snapshots and editor files
+node_modules/
+v_*/
+*.zip
+.vscode/
+
+# Files holding passwords: never commit them
+v/code/config.php
+v/code/mutall_mailer.php
+v/mailer/mutall_mailer.php

@@ -1,0 +1,246 @@
+/*
+Show the table borders*/
+td{
+    /*
+    The following 3 properties have to be set for a cell border to show*/
+    border:solid 1px  rgba(144, 214, 173, 0.964);
+    
+    /* 
+    ...prevent content overflow to the next cell */
+    overflow: hidden;
+    /* 
+    ..prevent line breaks, i.e., wrapping. This is important for limiting the
+    cell height. Is this desirable? */
+    white-space: nowrap; 
+    /* 
+    Add ellipsis for overflowing text to alert the user of the text truncation */
+    text-overflow: ellipsis; 
+}
+
+table{
+    /*
+    Collapse the borders of a table that are double lines*/
+    border-collapse: collapse;
+    /* 
+    Show the table with variable cell sizes */
+    table-layout: auto;
+    /*
+    The table's with has to be defined for the fized layout to take effect */ 
+    width: 100%;
+    /*
+    No border spacing*/
+    border-spacing: 0px; 
+}
+
+/*
+Mark selected td and tr with different color*/
+td.selected {
+    background-color: lightblue;
+}
+tr.selected{
+    background-color:lightgoldenrodyellow;
+}
+
+/*Hide the the edit elements in normal mode*/
+td .edit{
+    display:none;
+}
+
+/* Hide the normal element and show the edit version in all applicable cases */
+td.updateable .normal,
+td.current .normal,
+td.open .normal {
+    display: none;
+}
+td.updateable .edit,
+td.current .edit,
+td.open .edit {
+    display: inline;
+}
+
+/*
+Labels should be separated by a right border margin of 1 em*/
+label{
+    margin-right: 1em;
+}
+/*
+All errors will be shown in red*/
+.error{
+    color: red;
+}
+
+/*
+Margin homozones are shown in light green*/
+.margin{
+    background-color: lightgreen;
+}
+
+/*
+Text in all dialogs should be left justfied*/
+dialog{
+    text-align: left;
+}
+
+/*
+Panel headers (and lefties) are should be frozen*/
+.header{
+    /*
+    Freeze the header at the top of the view port*/
+    position:sticky;
+    top:0
+}
+.footer{
+    /*
+    Freeze the footer at the botom of the view port*/
+    position:sticky;
+    bottom:0
+}
+/*
+Hide anything that has class hidden, no matter what other classes. This is 
+trying to solve the mronlem of hiding an element when in edit mode*/
+td .edit.hidden{
+    display:none;
+}
+/*
+To support pagination work, the zone-wrapper is needed*/
+
+/*
+To wrap both the zone ane the pagination sentinels into one entity*/
+.zone-wrapper{
+    /*
+    Let the absolute positions of the children be relative to this wrapper*/
+    position:relative; 
+}
+/*
+Sizing and positioning the sentinels for...
+... transposed pagination within the zone wrapper*/
+#sentinel.horizontal{
+    /*
+    Debugging visibility*/
+    background-color: blue;
+    /*
+    Position relative to the wrapper (table-sized)*/
+    position:absolute;
+    top:0;
+    right:0;
+    width: 1px;
+    height:100%;
+}
+/*
+...normal pagination within the zone wrapper*/
+#sentinel.vertical{
+    /*
+    Debugging visibility*/
+    background-color: blue;
+    /*
+    Position relative to the wrapper (table-sized)*/
+    position:absolute;
+    bottom:0;
+    left:0;
+    width: 100%;
+    height:1px;
+}
+/* The row for creating new records (a creator margin) is hidden in a panel when
+   - the panel has its own creators_hidden class, or
+   - the page's body has the hide_creators class and the panel has not its own
+     creators_shown class.
+   Why both: the Hide new row button acts on every panel (body class), or only
+   on the selected panel (panel class), and a panel's own setting wins, e.g.,
+   with new rows hidden everywhere, the visit panel can still show its own */
+body.hide_creators div.panel:not(.creators_shown) tr:has(> td.creator),
+div.panel.creators_hidden tr:has(> td.creator) {
+    display: none;
+}
+
+/* Records related to the rows ticked in a selector are marked with the result
+   class (see panel.highlight_results); show them in green on white. Why deep
+   green and bold: plain green at the panels' small font was too faint to pick
+   out from the black rows */
+td.result {
+    background-color: white;
+    color: #006400;
+    font-weight: bold;
+}
+
+/* A selected record (the row of a clicked cell) shows in pale yellow, and the
+   clicked cell in light blue, over the green of related records. Why here and
+   this specific: td.result paints cells white and comes later than the
+   td.selected and tr.selected rules, so a clicked record looked like every
+   other, e.g., after clicking Dr. Mercy's licence */
+div.panel tr.selected > td {
+    background-color: lightgoldenrodyellow;
+}
+div.panel tr.selected > td.selected {
+    background-color: lightblue;
+}
+
+/* A panel showing only the records that match a search (the toolbar's Search
+   box) has an amber frame. Why: a searched panel shows fewer records than
+   its table has, which should not be mistaken for missing data, e.g., the
+   visit panel showing only the complaints with "wheez" */
+div.panel.searched {
+    box-shadow: inset 0 0 0 3px #e0a800;
+}
+
+/* Long text inputs (textareas, used for columns of 100+ characters) show as a
+   single line in table cells -- both in the new-record row and when editing a
+   record -- and expand to full size while being typed in */
+td textarea {
+    height: 1.6em;
+    min-height: 1.6em;
+    resize: vertical;
+    vertical-align: top;
+}
+td textarea:focus {
+    height: 10em;
+}
+/* ...and stay expanded while the pointer is over their row and the focus is
+   still in it. Why: pressing the row's save button takes the focus from the
+   textarea; if it then shrank at once, the row would move under the pointer
+   and the click would miss the button, e.g., after typing a visit's complaint */
+tr:hover:focus-within td textarea {
+    height: 10em;
+}
+
+/* The friend column (the row's readable identity) is always the second cell of
+   every row of a panel's table. It is hidden in a panel when
+   - the panel has its own friend_hidden class, or
+   - the page's body has the hide_friends class and the panel has not its own
+     friend_shown class.
+   Why both: the Hide Friend Columns button acts on every panel (body class),
+   or only on the selected panel (panel class), and a panel's own setting wins,
+   e.g., with friend columns hidden everywhere, the patient panel can still
+   show its own */
+body.hide_friends div.panel:not(.friend_shown) table tr > td:nth-child(2),
+div.panel.friend_hidden table tr > td:nth-child(2) {
+    display: none;
+}
+
+/* Inputs fill their column instead of sizing it, so a column is as wide as its
+   widest header or value (an input's size, derived from the column's maximum
+   length, would otherwise make the column far wider than its data) */
+td input:not([type=checkbox]):not([type=radio]), td select, td textarea {
+    /* contribute no width of their own, but fill the column */
+    width: 0;
+    min-width: 100%;
+    box-sizing: border-box;
+}
+
+/* Long values wrap within a readable width while the page's body has the
+   wrap_text class (switched by the Wrap Long Text button); headers stay on
+   one line. The table may be as wide as its content, so that only values
+   longer than the readable width wrap -- not every value squeezed into the
+   panel's width -- and words break only if one is longer than that width */
+body.wrap_text div.panel table {
+    width: max-content;
+}
+body.wrap_text td span.normal {
+    display: inline-block;
+    max-width: 20em;
+    white-space: normal;
+    overflow-wrap: break-word;
+    vertical-align: top;
+}
+body.wrap_text div.panel td {
+    vertical-align: top;
+}

@@ -21,17 +21,15 @@ class path{ //Save the give contents to a file
     //Indicates if the path name is a file or not; if not, then its a folder
     public bool $is_file;
     //
-    //Construct a path from the full name of the the path. Also, indicate if 
-    //the path is a file or not
-    public function __construct(string $iname, bool $is_file,bool $add_root) {
+    //Construct a path from the full name of the the path. The nature of the 
+    //expected path is also given. It is eother a file or a folder
+    public function __construct(string $name, bool $is_file) {
         //
-        //use the current working directory (cwd) to resolve relative path
-        $name = schema::resolve_path($iname);
+        //use the current working directory (cwd) to resolve relative path, if
+        //necessary
+        $this->name = schema::resolve_filename($name);
         //
-        //Set the full name, adding the root if necessary
-        $this->name = $add_root ? $_SERVER['DOCUMENT_ROOT'].$name: $name;
-        //
-        //Set the  is_file property
+        //Set the is_file property
         $this->is_file = $is_file;
     }
     

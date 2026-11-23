@@ -1,0 +1,99 @@
+/* Remove the details arrow (for opening and closing) so we can replace it
+with the 4 status version: unvisted (?), opened but empty(°), opened with children(-)
+etc*/
+details summary{
+  list-style: none;
+}
+
+/* If a node is not visited always show the (?) before it */
+details:not(.visited) > summary::before {
+  content: "▶ ";
+  margin-right: 5px;
+}
+
+/* If a node is visited AND empty show  (°)*/
+details.visited.empty > summary::before {
+  content: " ° ";
+  margin-right: 5px;
+}
+
+/* If a node is visited AND not empty show (+) */
+details.visited:not(.empty) > summary::before {
+  content: " + ";
+  margin-right: 5px;
+}
+
+/* If a node visited and is opened AND not empty show → - */
+details.visited[open]:not(.empty) > summary::before {
+  content: " - ";
+  margin-right: 5px;
+}
+
+/* Indent all nodes except the root ones */
+details details {
+  padding-left: 40px;
+}
+
+/* When you hover on a summary change its background color and pointer */
+summary:hover {
+  background-color: #f1e1e1;
+  cursor: pointer;
+}
+
+/*Highlight for the currently selected item with a light blue baxkground
+color and select a contrasting text color */
+details summary .selected {
+  background-color:rgb(203, 207, 231);
+  color: #003366;            /* strong contrast */
+  font-weight: 600;
+  padding: 0 4px;
+}
+
+/* Visual feedback for a valid drop target */
+.drag-over {
+  background-color: #f0f8ff;
+  border: 2px dashed #007bff;
+  opacity: 0.7;
+}
+/* Style for the node being dragged */
+.dragging {
+  opacity: 0.5;
+}
+
+/*
+Separate out the summary items with one character size*/
+summary>*{
+  margin-left:0.5em;
+}
+/*
+List the labeled menu items vertically*/
+#menu label{
+  display:block;
+  /*
+  Space them out so they are separatly reachable with finger tips*/
+  margin-bottom:1em; 
+}
+/*
+Menu and editor popups ned to be positioned near the nodes where the are evoked.
+Their parent is body, which must be positioned in order for the popups to be positioned*/
+body{
+  /*
+  Absolute positions of dependants will be positioned relative to the body*/
+  position:relative;
+}
+#menu, #editor{
+  /*
+  Position the popups relative to the body -- the positioned parent of the popups*/
+  position:absolute;
+  /*
+  Remove the automatically added dialog margins so we can place it where we want*/
+  margin:0px;
+}
+
+/* The id of every node is present but hidden, unless the tree shows ids */
+summary .id {
+  display: none;
+}
+.show_ids summary .id {
+  display: inline;
+}

@@ -3,8 +3,8 @@ import * as quest from "./questionnaire.js";
 import { path } from "./tree.js";
 import * as reg from "./registration/classes.js";
 
-//Column metadata of en entity as returned by an sql
-export type metadata = {
+// Interface defining metadata used to derive the column axis for an SQL driver.  
+export type metadata_interface = {
     //
     //Name of the column
     name:string, 
@@ -12,13 +12,32 @@ export type metadata = {
     //Size of teh column
     len:number, 
     //
-    //Type of column???
-    type:'str'|'int',
+    //Type of column as returned by get column metadata
+    native_type:string,
     //
     //Name of the sourec table, if present 
     table:string|null
 };
-
+//
+//TO help us execute php methods straight from javascript.
+class mutall {
+    //
+    //
+    constructor(
+      //
+      //An optional Throws an error as soon as they are found the  default is
+      //true. If false the error will be buffered in a property called errors
+      //and can be accessed through the method report
+      throw_exception: boolean = true
+    );
+    //
+    //Given a password hash it and return the hash
+    password_hash(password): string;
+    //
+    //Given a password and a hash check if the password matches the hash and return a true if they match
+    //otherwise return false
+    password_verify(password: string, hash: string): boolean;
+  }
 //Modelling the database connection
 class database {
     //
@@ -70,7 +89,7 @@ class database {
     register(name:string, password:string):{result:'ok', pk:number} | {result:'error', msg:string};
     
     //Retrieve metadata for an sql statement
-    get_column_metadata(sql:string):Array<metadata>;
+    get_column_metadata(sql:string):Array<metadata_interface>;
 }
 //
 //This class models a select statement that retrieves all the columns 
@@ -143,9 +162,6 @@ interface tabular{
    //options
    body:Array<basic_value>
 }
-
-//
-//This interface is designed for reporting runtime results
 //
 //This interface is designed for reporting runtime results
 interface runtime{
@@ -154,8 +170,7 @@ interface runtime{
     class_name:"runtime";
     //
     //A runtime result is an array of row indexed entries  
-    result:Array<
-        {
+    result:Array<{
             //
             //The CRUD table's row index
             rowIndex:integer, 
@@ -280,22 +295,24 @@ export class questionnaire{
     //
     constructor(dbname:string);
     //
-    //The general style of loading that data tat can be customised
-    //to other types, e.g., common, user_inputs, etc.
+    //The general style of loading that data returns a more detailed output
+    // than her derivatives. The Imala structure is designed such that 
+    // we can extract specific pieces of information from the result, e.g., 
+    // extracting the primary key data of newly loaded labels
     load(
         //
         //Array of input data layouts
         layouts:Array<layout>,
         //
-        //XML file for logging the loadin process
+        //XML file for logging the loading process
         xmlfile:string="log.xml",
         //
         //Error file for logging table loading exceptions
         errorfile:string="file.html"
     ):quest.Imala;
-    
-    //The most common way of calling questionaire::load, returning a html 
-    //report
+    //
+    //The most common way of calling questionaire::load, returning a much simpler
+    // html report
     load_common(
         //
         //Array of input data layouts
@@ -308,10 +325,6 @@ export class questionnaire{
         errorfile:string="file.html"
     ):'ok'|string/*the string is an error message*/;
     
-    //
-    //Load user inputs from a crud page, returning a result fit for
-   //updatng the page.
-    load_user_inputs():Imala;
 }
 
 //To suppoty the accounting subsystem
@@ -343,34 +356,6 @@ export class app{
     //are free products as well as any that the user has are paid 
     //for, a.k.a., assets
     available_products(name:string):Array<{product_id:string}>
-}
-//
-//The following data types support the data merging operations. In future
-//these declarions will be managed by a local file, rather than this
-//global ones 
-//
-export type sql = string;
-//
-export interface Imerge{
-  dbname:string,
-  ename:string,
-  members:sql,
-  minors?:sql,
-  principal?:number  
-}
-
-type interventions = Array<intervention>;
-
-interface intervention{
-    cname:cname, 
-    value:basic_value
-}
-
-type conflicts = Array<conflict>;
-
-interface conflict{
-    cname:cname,
-    values: Array<basic_value>
 }
 
 //A pointer is a foreign key column of a contributor whose integrity would
@@ -433,15 +418,13 @@ export class merger{
 //it returns 'ok'; otherwise the result is an error
 export type crud_result = 'ok'|Error;
 
-//Support for server fie system technology, i.e.m=, folder and file  managememt
+//Support for server fie system technology, i.e., folder and file  managememt
 export class path{
     //
-    //The current path is defined as an absolute path, e.g., /chama/v/code/xyz.php
-    //The server will prepend  $_SERVER['DOCUMENT_ROOOT'] to derive the full
-    //physical address of the path, e.g., d:/mutall_projects/chama/v/code/xyz.php
-    //If the prepending is not necessary, set add_root to false
-    //We also need to know if its a file or not 
-    constructor(path:path, is_file:boolean, add_root:boolean);
+    //The given path is first resolved to an absolutely absolute path on construction
+    //See documenstion for schema::resolve_path()
+    //We also need to know if its a file or a folder 
+    constructor(path:path, is_file:boolean);
 
     //Scanning for files in folder in the current directory. The properties are listed a key value 
     //pairs and includes the path name.
@@ -565,6 +548,34 @@ class query {
     execute():reg.retrievee;
     
 }
+//
+// mutall_mailer class declaration
+export class mutall_mailer {
+    //
+    // Send an email to the given recipient
+    // Returns 'ok' on success or an error message on failure
+    send_email(
+      //  
+      // Email address of the recipient
+      receiver: string,
+      //
+      // Subject of the email
+      subject: string,
+      //
+      // Content of the email
+      body: string,
+      //
+      // Name of the recipient (optional)
+      name?: string,
+      //
+      // Path to an attachment file (optional)
+      attachment?: string,
+      //
+      // Whether the email body contains HTML (optional)
+      is_html?: boolean
+    ): string;
+  }
+  
 
 //Message content
 export interface content{
@@ -621,3 +632,12 @@ export class scheduler{
 
 export class at_scheduler extends scheduler{}
 export class crontab_scheduler extends scheduler{}
+
+//To suport the mpesa payment system
+export class daraja{
+    //
+    //Use the given port to create a daraja class
+    constructor();
+    //
+    send(tel:string, amount:string, purpose:string);
+}

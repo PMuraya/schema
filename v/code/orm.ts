@@ -1,6 +1,6 @@
 //The auto-generated file from mutall_users database
 //
-import * as outlook from "../../../outlook/v/code/outlook.js";
+//(Dates are standardised by the local standardise_date() at the end of this file)
 //
 //Support for javascript/php communication
 import * as server from "./server.js";
@@ -121,7 +121,7 @@ export namespace databases{
                     //
                     //
                     //Convert date to a format suitable for saving in Mysql 
-                    date:outlook.view.standardise_date(this.date),
+                    date:standardise_date(this.date),
                     //
                     //The user and bsuiness are foreign keys. If their primary keys are
                     //erroneous, then throe the error; otherwise retitn their primary
@@ -141,7 +141,7 @@ export namespace databases{
                 yield [this.dbname, this.ename, [], 'text', this.text];
                 //
                 //Convert dates before you can use them
-                const date: string = outlook.view.standardise_date(this.date!); 
+                const date: string = standardise_date(this.date!); 
                 //
                 yield [this.dbname, this.ename, [], 'date', date];
                 //
@@ -354,7 +354,7 @@ export namespace databases{
                     name:this.name,
                     business_id:this.business_id,
                     cmd:this.cmd,
-                    date:outlook.view.standardise_date(this.date), 
+                    date:standardise_date(this.date), 
                     venue:this.venue
                 }
             }
@@ -368,7 +368,7 @@ export namespace databases{
                 //
                 //Ensure thyat the date is a suitable for writing
                 //to the mysql  database. Hint:use teh Luxon library
-                const date: string = outlook.view.standardise_date(this.date!);
+                const date: string = standardise_date(this.date!);
                 //
                 //Yield the start date. 
                 yield [this.dbname, this.ename, [this.name], 'date', date];
@@ -460,8 +460,8 @@ export namespace databases{
                     name:this.name,
                     business_id:this.business_id,
                     cmd:this.cmd,
-                    start_date:outlook.view.standardise_date(this.start_date), 
-                    end_date:outlook.view.standardise_date(this.end_date), 
+                    start_date:standardise_date(this.start_date), 
+                    end_date:standardise_date(this.end_date), 
                     frequency:this.frequency
                 }
             }
@@ -473,10 +473,10 @@ export namespace databases{
                 //
                 //Ensure thyat the start and dates are a suitable for writing
                 //to the mysql  database before yileding them. Hint:use the Luxon library
-                const start_date: string = outlook.view.standardise_date(this.start_date!);
+                const start_date: string = standardise_date(this.start_date!);
                 yield [this.dbname, this.ename, [this.name], 'start_date', start_date];
                 //
-                const end_date: string = outlook.view.standardise_date(this.end_date!);
+                const end_date: string = standardise_date(this.end_date!);
                 yield [this.dbname, this.ename, [this.name], 'end_date', end_date];
             }
             
@@ -555,8 +555,8 @@ export namespace databases{
                 return {
                     name:this.name, 
                     business_id:this.business_id,
-                    start_date:outlook.view.standardise_date(this.start_date), 
-                    end_date:outlook.view.standardise_date(this.end_date)
+                    start_date:standardise_date(this.start_date), 
+                    end_date:standardise_date(this.end_date)
                 }
             }
             
@@ -606,10 +606,10 @@ export namespace databases{
                 //
                 //Ensure thyat the start and dates are a suitable for writing
                 //to the mysql  database before yileding them. Hint:use the Luxon library
-                const start_date: string = outlook.view.standardise_date(this.start_date!);
+                const start_date: string = standardise_date(this.start_date!);
                 yield [this.dbname, this.ename, [this.name], 'start_date', start_date];
                 //
-                const end_date: string = outlook.view.standardise_date(this.end_date!);
+                const end_date: string = standardise_date(this.end_date!);
                 yield [this.dbname, this.ename, [this.name], 'end_date', end_date];
                 //
                 //Yield the layout associated with a pointer
@@ -640,4 +640,22 @@ export namespace databases{
 
         }
     }
+}
+//
+//Convert a date to a Mysql-compatible date string, e.g., "2023-01-27" -- the
+//same conversion as schema's view.standardise_date(). Why a local copy: this
+//file used outlook.view.standardise_date(), which outlook does not export,
+//and orm should not depend on outlook. A null date stays null, e.g., a
+//message that has no date yet
+function standardise_date(date:Date):string;
+function standardise_date(date:Date|null):string|null;
+function standardise_date(date:Date|null):string|null{
+    //
+    //A missing date stays missing
+    if (date === null) return null;
+    //
+    //Take the date part of the ISO string, e.g., "2023-01-27T00:12:00.000Z"
+    //gives "2023-01-27"
+    const iso:string = date.toISOString();
+    return iso.split("T")[0];
 }
