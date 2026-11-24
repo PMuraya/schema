@@ -1379,6 +1379,10 @@ export abstract class crud extends operation{
         //
         const members:Array<child> = this.members;
         //
+        //Remember the members' current parents, as moving the members may leave
+        // one with no children, e.g., dragging away a node's only child
+        const old_parents:Set<node> = new Set(members.map(member=>member.parent_node));
+        //
         //Remove the members from their current parents' children, if they are
         // there. (New members are not)
         for(const member of members){
@@ -1404,6 +1408,12 @@ export abstract class crud extends operation{
         //
         //Set the parent of the members to the new one
         members.forEach(member=>member.parent_node = this.new_parent);
+        //
+        //Update the empty marks of the parents involved, so that their open
+        //symbol is right, e.g., a node that gets its first child is no longer
+        //shown as empty (see tree.css)
+        for(const parent of [...old_parents, this.new_parent])
+            parent.details.classList.toggle('empty', (parent.children?.length ?? 0) === 0);
     }
     //
     //Update the dom tree by moving the members' details elements to the fixed placement.

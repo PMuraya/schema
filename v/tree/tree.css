@@ -5,14 +5,17 @@ details summary{
   list-style: none;
 }
 
-/* If a node is not visited always show the (?) before it */
-details:not(.visited) > summary::before {
+/* If a node is not visited, and not known to be empty, show the open symbol (▶)
+before it */
+details:not(.visited):not(.empty) > summary::before {
   content: "▶ ";
   margin-right: 5px;
 }
 
-/* If a node is visited AND empty show  (°)*/
-details.visited.empty > summary::before {
+/* If a node is empty show (°), whether it was opened or not. Why not only
+when visited: an app may know a node has no children before it is opened, e.g.,
+the tracker's child count, and then marks it empty at once */
+details.empty > summary::before {
   content: " ° ";
   margin-right: 5px;
 }
