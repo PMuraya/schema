@@ -356,50 +356,52 @@ export class mymap<k, v> extends Map<k, v>{
     }
 }
 
-//This file is inheroted by node js applications (unlike view which is inheroted 
-//by web applications)
+//
+//The root of classes that run in Node.js (as view is the root of those that
+//run in the browser), e.g., the mutall application server in schema/v/server.
+//Why here, not in schema.ts: schema.ts loads browser-only code (io, zone) that
+//would crash Node, whereas this file has no imports that run
 export class nodejs extends mutall{
+    //
+    //The root folder of all mutall projects, i.e., Apache's document root, with
+    //forward slashes, e.g., "D:/mutall_projects"
+    static root_dir:string = 'D:/mutall_projects';
     //
     constructor(){
         super();
     }
     //
-    //Return a 'http://' schemed directory path, rather than a driver schemed one
-    // 'd:\\' one. The return value looks like: http://localhost:80/uphill/v/code
-    //assumimg a xamp server on port 80 
-    get_cwd(): string {
+    //Return the current working directory as a path under the document root,
+    //in the same form as the browser's view.get_cwd(), because the PHP server
+    //resolves it against its document root, e.g., the process folder
+    //D:\mutall_projects\uphill\v\code gives "/uphill/v/code"
+    get_cwd():string{
         //
-        //Assuming the root drectory is set up as in this machines php.ini file...
-        // mutall projects....an inhouse requoirement
-        let root_dir: string = 'D:\\mutall_projects'
+        //Get the process folder with forward slashes, e.g.,
+        //"D:/mutall_projects/uphill/v/code"
+        const raw_dir:string = process.cwd().replace(/\\/g, '/');
         //
-        //Get the raw current working directory, e.g., d:\\mutall_projects\uphill\v\code
-        //(modify tsconfig.js to resolve the error referring to 'process' )
-        let raw_dir = process.cwd();
-        // 
-        //Replace back slashes (\\) with forward ones in bot the raw and root folders
-        raw_dir = raw_dir.replace(/\\/g, "/");
-        root_dir = root_dir.replace(/\\/g, "/");
-        // 
-        // Ensure the file provided is inside the document root
-        if (!raw_dir.startsWith(root_dir)) throw new Error(`Path '${raw_dir}' is outside document root '${root_dir}'`);
+        //Make sure the folder is inside the document root. Why compare in lower
+        //case: Windows drive letters may come as d: or D:
+        const root_dir:string = nodejs.root_dir;
+        if (!raw_dir.toLowerCase().startsWith(root_dir.toLowerCase())){
+            throw new Error(`Path '${raw_dir}' is outside document root '${root_dir}'`);
+        }
         //
-        //Replace document root with localhost, assuming Xamp on port 80--- an
-        //inhouse requirement
-        const path= raw_dir.replace(root_dir, "http://localhost:80");
-        //
-        //Return the path
-        return path;
-    } 
+        //Return the part after the root, e.g., "/uphill/v/code"
+        return raw_dir.substring(root_dir.length);
+    }
     //
-    //The nodejs application uses both the raw Error object and console to log 
-    // the extras 
-    throw_error(msg:string, extras:Array<any>):never{
+    //Log the extras to the console, then throw the message, because Node has no
+    //page on which to show them, e.g., throw_error('No user', {id:3})
+    throw_error(msg:string, ...extras:Array<any>):never{
         //
-        //Console log the extras
-        console.log(...extras);
+        //Log the extras, if any
+        if (extras.length > 0){
+            console.log(...extras);
+        }
         //
         //Throw the error message
-        throw new Error(msg);       
-    }   
+        throw new Error(msg);
+    }
 }

@@ -1,0 +1,4 @@
+# This folder is for the Node.js application server only, which reads its files
+# from disk. Apache must serve none of them, e.g., config.json (database
+# credentials) and vapid.json (the push private key).
+Require all denied

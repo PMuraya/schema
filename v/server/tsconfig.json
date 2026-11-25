@@ -1,0 +1,12 @@
+{
+  //
+  //The application server runs in Node. It shares schema's settings, but
+  //resolves packages, e.g., express, the way Node does.
+  "extends": "../code/tsconfig.json",
+  "compilerOptions": {
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "lib": ["dom", "esnext"]
+  },
+  "files": ["server.ts"]
+}

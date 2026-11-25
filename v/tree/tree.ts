@@ -261,6 +261,12 @@ export abstract class tree  extends view {
         //Mark the argument as deliberately unused
         void labels;
     }
+    //
+    //Follow up on any successful writing of nodes by a tree operation, i.e.,
+    // an insert, an update or a reparenting (move, promote, demote). By default
+    // there is nothing to do; a tree overrides this for its own needs, e.g., the
+    // tracker tells the other users that the assignments have changed
+    async on_after_write():Promise<void>{}
 }
 //
 // A tree view that is driven by data coming from an sql database
@@ -1492,6 +1498,9 @@ export abstract class upsert extends crud {
         //Let the tree do its own follow up on the upserted nodes
         await this.tree.on_after_upsert(result);
         //
+        //Let the tree follow up on any writing
+        await this.tree.on_after_write();
+        //
         return true;
     }
     //
@@ -1772,6 +1781,9 @@ export abstract class insert extends upsert{
         //Let the tree do its own follow up on the inserted nodes
         await this.tree.on_after_upsert(result);
         //
+        //Let the tree follow up on any writing
+        await this.tree.on_after_write();
+        //
         //Return the fact that this nwe node insertion was not aborted
         return true;
     }
@@ -1952,6 +1964,9 @@ export abstract class reparent extends crud {
         //
         //Abort the process if not ok
         if (result!=='ok') throw new mutall_error(result);
+        //
+        //Let the tree follow up on any writing
+        await tree.on_after_write();
         //
         return true
     }

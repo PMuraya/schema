@@ -1,0 +1,23 @@
+{
+  "name": "mutall_server",
+  "private": true,
+  "type": "module",
+  "description": "The mutall application server: one Node.js/Express server that loads app code from mutall_projects on request",
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "mysql2": "^3.14.0",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.15.0",
+    "@types/web-push": "^3.6.4",
+    "typescript": "^5.8.3"
+  }
+}

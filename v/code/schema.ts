@@ -6,6 +6,11 @@ import * as server from "./server.js"
 //Re-export mutall error (for backward compatibility)
 export { basic_value, mymap}
 //
+//Re-export the Node.js root class, which now lives in mutall.ts so that Node
+//can load it without the browser code this file imports, e.g., the socket app
+//still imports {nodejs} from schema.js
+export {nodejs} from "./mutall.js";
+//
 //Describes the entiy names in so to maintain my code local vocabularies as 
 //derived from php
 export type ename = string;
@@ -980,24 +985,6 @@ export abstract class view extends mutall{
         //
         //Return the result
         return result;       
-    }
-}
-// 
-// This class provides Node.js specific utilities on top of the shared 'mutall' base class
-// It acts as a bridge between generic application logic and node runtime features.
-export class nodejs extends mutall{
-    // 
-    // This method returns the current working directory of the node.js process
-    // This is used as the runtime base path for resolving relative file paths
-    // and locating project resources when the server is running
-    get_cwd(): string {
-        return process.cwd()
-    }
-    // 
-    // This throws an error to signal a runtime failure.
-    // It provides a centralized way for Node-specific code to raise exceptions
-    throw_error(msg: string, ...extras: Array<any>): never {
-        throw new Error(msg)
     }
 }
 //
