@@ -296,6 +296,15 @@ export class server extends nodejs{
             throw new Error('The push subscription is incomplete');
         }
         //
+        //Make sure the user exists, with a plain message if not. Why: a page may
+        //remember a login from a user who is no longer in mutall_users, e.g., a
+        //login made on another computer, which the database would only report
+        //as a failed foreign key
+        const [users] = await server.pool.execute('select user from user where user=?', [Number(user)]);
+        if ((users as Array<any>).length === 0){
+            throw new Error(`User ${user} is not registered on this server. Please log out, log in again, then try again`);
+        }
+        //
         //Find the application, e.g., "tracker" is application 23
         const application:number = await this.application_of(app);
         //
