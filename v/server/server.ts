@@ -358,6 +358,7 @@ export class server extends nodejs{
             catch(error:any){
                 if (error?.statusCode === 404 || error?.statusCode === 410){
                     gone.push(row.push_subscription);
+                    console.log(server.time(), `Push ${app}: subscription ${row.push_subscription} is gone (${error.statusCode}), so it is removed`);
                 }
                 else{
                     console.error(server.time(), `Push to ${row.endpoint} failed:`, error?.message ?? error);
@@ -369,6 +370,11 @@ export class server extends nodejs{
         for (const id of gone){
             await server.pool.execute('delete from push_subscription where push_subscription=?', [id]);
         }
+        //
+        //Log the outcome, so that pushes can be traced, e.g., "Push tracker:
+        //sent 1, removed 1, skipped the sender"
+        const skipped:string = except_endpoint === undefined || except_endpoint === null ? '' : ', skipped the sender';
+        console.log(server.time(), `Push ${app}: sent ${sent}, removed ${gone.length}${skipped}`);
         return {sent, removed:gone.length};
     }
     //
