@@ -86,3 +86,83 @@ location /schema/v/server/ { deny all; }
 Browsers allow service workers and push only on `https://` or
 `http://localhost`. A hosted app, and this server, must be reached over
 HTTPS with a trusted certificate.
+
+## Setting up an Android phone for push alerts
+These steps were worked out with the tracker, on an OPPO phone running
+ColorOS 14 and Chrome. Other Android phones name the settings slightly
+differently.
+
+### 1. Reach the app from the phone (development only)
+Until the app is hosted on `https://`, the phone must reach the PC through
+`localhost`, the one plain `http://` address Chrome trusts. ADB can tunnel it:
+- **Connect the phone to ADB.**
+  - With a USB cable: turn on **USB debugging** (Settings → Developer
+    options), then allow the PC when asked.
+  - Over the same Wi-Fi: in Developer options, open **Wireless debugging**,
+    tap **Pair device with pairing code**, then run on the PC:
+    ```
+    adb pair <phone-ip>:<pairing-port> <code>
+    adb connect <phone-ip>:<connect-port>
+    ```
+- **Tunnel Apache and this server:**
+  ```
+  adb reverse tcp:8090 tcp:80
+  adb reverse tcp:3000 tcp:3000
+  ```
+  Port 8090 is used because some phones already use 8080.
+- **Allow the tunnelled page** in `config.json`, then restart the server:
+  `"origins": [..., "http://localhost:8090"]`.
+- **Open the app on the phone,** e.g.
+  `http://localhost:8090/tracker/v/code/tracker.html`.
+
+The tunnels last while ADB is connected. Alerts don't need them: they
+arrive through Google's push service.
+
+### 2. Subscribe
+Log in, then tap the app's alert button, e.g. **Alert me to changes**, and
+allow notifications.
+
+### 3. Install the app
+In Chrome: **⋮** → **Install and create shortcut** (older Chrome: **Add to
+Home screen**) → **Install**, then **Install** again to confirm. Choose
+Install, not Create shortcut.
+
+### 4. Allow the installed app to notify
+**The trap:** once installed, the app (not Chrome) shows the alerts. Android
+may leave the new app's notifications **off** without asking, because they
+were already allowed in Chrome. Chrome then cancels the push subscription,
+and the server removes it at the next push. The server log shows "removed
+1".
+- Settings → Apps → **Tracker** → Notifications → **Allow notifications**: On.
+- Open the app and **subscribe again** (step 2).
+
+ColorOS doesn't let ADB grant this permission; it must be tapped on the
+phone.
+
+### 5. Give the alerts a sound, vibration and a badge
+In the same notification settings for the app:
+- **Ringtone:** choose a tone. If the phone's default notification sound is
+  "None", alerts are silent until the app has its own tone.
+- **Vibrate:** On.
+- **Badge:** **Number**. ColorOS sets "Do not show" for new apps and has no
+  plain dot. The app keeps one notification, so the icon shows **1** while
+  changes are unseen, and the badge clears when the app is opened.
+
+### 6. Check it works
+- Close the app on the phone, then save a change on another device. The
+  phone should sound within a second or two, and the icon should show **1**.
+- On the server: `POST /tracker/changed` with `{"margs":[]}` pushes to every
+  subscriber. The log line "Push tracker: sent N, removed M" shows the
+  outcome.
+
+### If the alert doesn't sound
+- **Is the alert on the phone?**
+  `adb shell dumpsys notification --noredact | grep -A3 webapk` lists it.
+- **Is a changed service worker still the old version?** Phones may keep
+  running the old one for a while. Opening the app triggers a check
+  (`registration.update()`). In Chrome's remote debugging
+  (`adb forward tcp:9222 localabstract:chrome_devtools_remote`), the
+  worker's code can be inspected, and `self.registration.update()` forces it.
+- **The phone's own settings:** notification volume, Do Not Disturb, and
+  battery saver (Settings → Apps → Chrome → Battery → allow background
+  activity).
