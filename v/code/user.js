@@ -15,6 +15,15 @@ export class user extends view {
     //Key for saving a user to the local storage
     static user_key = "last_logged_in_user";
     //
+    //The local storage key of the user logged in to the given database, e.g.,
+    //"last_logged_in_user/tracker_current"; the shared key if there is no
+    //database. Why one key per database: every app on a site, e.g.,
+    //mutall.co.ke, shares the local storage, and the user number differs per
+    //app, e.g., intern 21 in the tracker is user 1361 in mutall_users
+    static storage_key(dbname) {
+        return dbname === undefined ? user.user_key : `${user.user_key}/${dbname}`;
+    }
+    //
     //The welcome message
     welcome_button;
     //
@@ -59,8 +68,9 @@ export class user extends view {
     //Log out the user, by forgetting them and reloading the page
     logout() {
         //
-        //Clear the user from the local storage
-        window.localStorage.removeItem(user.user_key);
+        //Clear the user of this application's database from the local storage,
+        //e.g., "last_logged_in_user/tracker_current"
+        window.localStorage.removeItem(user.storage_key(this.search_option('dbname')));
         //
         //Reload the page
         window.location.reload();
@@ -113,19 +123,27 @@ export class user extends view {
         };
     }
     //
-    //The data of the last logged in user, from the local storage; undefined if
-    //nobody is logged in
+    //The data of the last user logged in to this application's database, from
+    //the local storage, e.g., intern 21 for the tracker's tracker_current;
+    //undefined if nobody is logged in to it
     get_iuser_from_storage() {
         //
+        //The database of this application, e.g., "tracker_current"
+        const dbname = this.search_option('dbname');
+        //
         //Read the stored user, as text
-        const iuser_str = window.localStorage.getItem(user.user_key);
+        const iuser_str = window.localStorage.getItem(user.storage_key(dbname));
         //
         //Discontinue if no user is logged in
         if (!iuser_str)
             return;
         //
-        //Parse and return the user's data
-        return JSON.parse(iuser_str);
+        //Parse the user's data
+        const stored = JSON.parse(iuser_str);
+        //
+        //Ignore a user of another database, e.g., a mutall_users number saved
+        //by another app. Why: the number would be taken for this app's own
+        return dbname === undefined || stored.dbname === dbname ? stored : undefined;
     }
     //
     //Open the authoriser in a popup and return the user data it posts back;
