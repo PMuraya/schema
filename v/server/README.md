@@ -107,8 +107,8 @@ The tracker is hosted at
   included in the site's https `server {}` block. They:
   - pass on `/app_server/`;
   - deny this folder and every `*_server.js|ts|js.map`;
-  - serve `/pmuraya/schema/` and `/pmuraya/tracker/` with PHP;
-  - leave those two folders without the site's password, because an
+  - serve `/pmuraya/schema/`, `/pmuraya/tracker/` and `/pmuraya/authoriser/` with PHP;
+  - leave those folders without the site's password, because an
     installed app can't answer the password prompt when it updates its
     worker in the background. The app's own sign-in still applies.
 - **One-off setup, as root:** `sudo bash nginx/setup_root.sh`. It backs up

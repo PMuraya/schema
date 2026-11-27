@@ -387,8 +387,21 @@ export class server extends nodejs {
     }
 }
 //
+//Whether this file is the script being run, e.g., true for node server.js, and
+//for pm2 start ecosystem.config.cjs. Why pm2's pm_exec_path: under pm2, the
+//script run is pm2's own wrapper, so process.argv[1] names the wrapper, and pm2
+//gives the real script, e.g., ".../schema/v/server/server.js", in this variable
+function is_main() {
+    //
+    //The scripts that may be the one being run, e.g., [".../server.js"]
+    const scripts = [process.argv[1], process.env.pm_exec_path].filter((script) => script !== undefined);
+    //
+    //This file is the main one if any of them is this file
+    return scripts.some((script) => import.meta.url === pathToFileURL(path.resolve(script)).href);
+}
+//
 //Start the server when this file is run, e.g., node server.js, but not when an
 //app's server file imports it for the server class
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (is_main()) {
     server.start();
 }
