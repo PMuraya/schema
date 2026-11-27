@@ -21,3 +21,4 @@ v/code/log.xml
 # The application server's secrets: database credentials and push keys
 v/server/config.json
 v/server/vapid.json
+v/server/logs/

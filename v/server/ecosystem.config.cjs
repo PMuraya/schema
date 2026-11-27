@@ -21,8 +21,17 @@ module.exports = {
         min_uptime: "30s",
         max_memory_restart: "300M",
         //
+        //Give open requests, e.g., a push being sent, 5 seconds to finish before
+        //pm2 kills the server on a stop or restart
+        kill_timeout: 5000,
+        //
         //Never watch files: apps are reloaded by the server itself on request
         watch: false,
+        //
+        //Keep the logs beside the server, e.g., logs/mutall_server.out.log.
+        //Why here: the web server denies this folder, so they stay private
+        out_file: "logs/mutall_server.out.log",
+        error_file: "logs/mutall_server.error.log",
         merge_logs: true,
         time: true,
         env: {

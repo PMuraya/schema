@@ -61,11 +61,14 @@ Schema's own calls are served as app `schema`:
 | `vapid.json` | The push keys, created on the first run. Not in git. Keep it: new keys cut off every subscribed device. |
 | `migrations/` | The SQL that creates `push_subscription`. |
 | `ecosystem.config.cjs` | The pm2 settings. |
+| `nginx/` | The nginx rules for a hosted site, and `setup_root.sh`, which installs them (see "Hosting on the remote server"). |
+| `logs/` | pm2's logs. Not in git. |
 
 ## Running
 - **On this PC:** `npm install`, `npx tsc -p .`, `php make_config.php`, then `node server.js`.
 - **On the remote server:** `pm2 start ecosystem.config.cjs --env production`,
-  then `pm2 save`. pm2 restarts the server if it ever dies.
+  then `pm2 save`. pm2 restarts the server if it ever dies. See "Hosting on
+  the remote server" for the one-off setup.
 
 ## Keeping server files off the web
 Apache serves all of `mutall_projects`, so two rules stop it from serving
@@ -86,6 +89,39 @@ location /schema/v/server/ { deny all; }
 Browsers allow service workers and push only on `https://` or
 `http://localhost`. A hosted app, and this server, must be reached over
 HTTPS with a trusted certificate.
+
+## Hosting on the remote server (nginx)
+The tracker is hosted at
+`https://mutall.co.ke/pmuraya/tracker/v/code/tracker.html`.
+- **Folders.** `schema/` and the app sit side by side, e.g.
+  `/home/mutall/projects/pmuraya/{schema,tracker}`. The site's nginx `root` is
+  `/home/mutall/projects`, so `/pmuraya/...` maps straight onto the folder,
+  which the PHP autoloader needs. Don't use an nginx `alias`.
+- **Pages reach this server through the site.** An https page may not call
+  `http://...:3000`, so nginx passes `/app_server/` on to port 3000, and a
+  page on https calls `${location.origin}/app_server` (see
+  `find_app_server()` in `tracker_client.ts`). Port 3000 stays closed to the
+  outside.
+- **nginx ignores `.htaccess`.** Its rules are in `nginx/pmuraya.conf` and
+  `nginx/pmuraya_app.conf`. They're copied to `/etc/nginx/snippets/` and
+  included in the site's https `server {}` block. They:
+  - pass on `/app_server/`;
+  - deny this folder and every `*_server.js|ts|js.map`;
+  - serve `/pmuraya/schema/` and `/pmuraya/tracker/` with PHP;
+  - leave those two folders without the site's password, because an
+    installed app can't answer the password prompt when it updates its
+    worker in the background. The app's own sign-in still applies.
+- **One-off setup, as root:** `sudo bash nginx/setup_root.sh`. It backs up
+  the site's file, adds the include, tests with `nginx -t` (and restores the
+  file on failure), moves rapalla's push demo from port 3000 to 3001,
+  reloads nginx, starts `mutall_server` under the `mutall` user, and
+  registers mutall's pm2 to start at boot.
+- **Settings.** `config.php` (database) and `mutall_mailer.php` aren't in git,
+  so copy the remote's own. `config.json` is written by
+  `php make_config.php`, with `"origins": ["https://mutall.co.ke"]` added.
+- **Updating.** Copy the changed files. A changed `<app>_server.js` reloads
+  by itself. After changing `server.js` or `config.json`, run
+  `pm2 restart mutall_server`. Logs are in `logs/` here.
 
 ## Setting up an Android phone for push alerts
 These steps were worked out with the tracker, on an OPPO phone running
