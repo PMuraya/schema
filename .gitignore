@@ -12,6 +12,7 @@ v_*/
 # Files holding passwords: never commit them
 v/code/config.php
 v/code/mutall_mailer.php
+v/code/mail_login.php
 v/mailer/mutall_mailer.php
 
 # Written by the server on every request
