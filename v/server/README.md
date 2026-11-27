@@ -57,7 +57,7 @@ Schema's own calls are served as app `schema`:
 | File | Purpose |
 |---|---|
 | `server.ts` | The server, and the base class `server`. |
-| `config.json` | Database settings, written by `php make_config.php` from `../code/config.php`. Not in git. Optional keys: `port`, `origins` (pages allowed to call, default `http://localhost`) and `vapid_subject`. |
+| `config.json` | Database settings, written by `php make_config.php` from `../code/config.php`. Not in git. Optional keys: `port`, `origins` (pages allowed to call, default `http://localhost`), `vapid_subject` and `socket` (MySQL's local socket, used instead of `host`, e.g. `/var/run/mysqld/mysqld.sock` on the remote server). |
 | `vapid.json` | The push keys, created on the first run. Not in git. Keep it: new keys cut off every subscribed device. |
 | `migrations/` | The SQL that creates `push_subscription`. |
 | `ecosystem.config.cjs` | The pm2 settings. |

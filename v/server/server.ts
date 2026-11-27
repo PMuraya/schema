@@ -64,9 +64,12 @@ export class server extends nodejs{
         server.settings = JSON.parse(fs.readFileSync(path.join(server.server_dir, 'config.json'), 'utf8'));
         //
         //Create the database pool. Why dateStrings: dates come back as they are
-        //stored, e.g., "2026-11-24 10:00:00", not shifted by time zone
+        //stored, e.g., "2026-11-24 10:00:00", not shifted by time zone. Why the
+        //socket: some MySQL users may only connect through it, e.g., on the
+        //remote server, where "localhost" over TCP is refused
         server.pool = mysql.createPool({
             host:server.settings.host,
+            socketPath:server.settings.socket,
             user:server.settings.user,
             password:server.settings.password,
             database:server.settings.database,
@@ -404,6 +407,10 @@ export namespace server{
         user:string;
         password:string;
         database:string;
+        //
+        //MySQL's local socket, used instead of host when given, e.g.,
+        //"/var/run/mysqld/mysqld.sock" on the remote server
+        socket?:string;
         //
         //The port, if not given by the PORT environment variable, e.g., 3000
         port?:number;
