@@ -505,46 +505,51 @@ export class scenarios {
             where d.name = ${q(this.dbname)} and s.name = ${q(name)}`);
     }
     //
-    //The screen as the page first draws it, before any scenario plays: every
-    //panel shown in the order it was created (the dependency order, e.g.,
-    //clinic, medicine, ... result), at its natural size, nothing ticked or
-    //selected, every toolbar setting off, the table selectors shown, and
-    //scrolled to the top. Why the creation order: dragging a panel moves only
-    //its element, so the page's list of panels keeps the original order
-    get initial() {
-        return {
-            version: 2,
-            hidden: [],
-            order: this.page.panels.map(p => p.entity_name),
-            sizes: {},
-            ticks: {},
-            selection: undefined,
-            page: {
-                friends_hidden: false,
-                creators_hidden: false,
-                related_only: false,
-                wrap_text: false,
-                selectors_shown: true
-            },
-            panels: {},
-            scroll: { page: [0, 0], panels: {} }
-        };
+    //Return the screen to how the page first draws it, before any scenario
+    //plays (the Reset button): reload the page, asking it to skip the last
+    //scenario, e.g., clinic.html?scenario=none. Why a reload: the page then
+    //draws exactly as on opening, with nothing left over from the screen
+    //before. Nothing is written to the database, so the scenarios and their
+    //last used times stay as they are, e.g., a later refresh plays the last
+    //scenario again. Tables chosen in metavisuo (entity) are dropped, so that
+    //every panel shows; other parameters stay, e.g., db=clinic
+    reset() {
+        //
+        //The page's address, without metavisuo's tables, e.g.,
+        //canvas.html?db=clinic
+        const url = new URL(window.location.href);
+        url.searchParams.delete('entity');
+        //
+        //Ask the page to skip the last scenario
+        url.searchParams.set(scenarios.skip_param, 'none');
+        //
+        //Reload the page at that address
+        window.location.assign(url.toString());
     }
     //
-    //Return the screen to its initial mode, whatever scenario is showing (the
-    //Reset button). Nothing is written to the database, so the scenarios and
-    //their last used times stay as they are, e.g., reopening the page still
-    //plays the last scenario
-    async reset() {
+    //The address parameter that asks a page to open without playing the last
+    //scenario, e.g., ?scenario=none after Reset
+    static skip_param = 'scenario';
+    //
+    //Whether the page was asked to open without playing the last scenario,
+    //i.e., by Reset. The request is then removed from the address, e.g.,
+    //clinic.html?scenario=none becomes clinic.html. Why remove it: a later
+    //refresh (F5) should play the last scenario again, as usual
+    static reset_requested() {
         //
-        //Forget the record clicked in each panel. Why: a panel keeps its
-        //clicked record through redraws, and the initial screen has none
-        for (const panel of this.page.panels)
-            panel.selection = undefined;
+        //The page's address
+        const url = new URL(window.location.href);
         //
-        //Show the initial screen, and no scenario in the dropdown
-        await this.apply(this.initial);
-        this.fill('');
+        //Without the request, the scenario plays as usual
+        if (url.searchParams.get(scenarios.skip_param) !== 'none')
+            return false;
+        //
+        //Remove the request from the address, without reloading
+        url.searchParams.delete(scenarios.skip_param);
+        window.history.replaceState(null, '', url.toString());
+        //
+        //Skip the scenario
+        return true;
     }
     //
     //Apply the most recently saved or chosen scenario, if there is one, and
