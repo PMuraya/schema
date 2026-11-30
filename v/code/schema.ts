@@ -1828,18 +1828,20 @@ export function myalert(message:string, ...extra:any):void{
     //formated
     dlg.innerHTML = message;
     //
-    //Create a cancel button which is responsible for closing the dialog
+    //Create an OK button, which closes the dialog. Why OK, not Cancel: an
+    //alert only informs, so there is nothing to cancel, e.g., "This device
+    //will now be alerted..." read as if Cancel would undo the subscription
+    const ok: HTMLButtonElement = document.createElement("button");
+    ok.textContent = "OK";
     //
-    //Create button
-    const cancel:HTMLButtonElement = document.createElement("button");
-    cancel.textContent="Cancel";
-    //
-    //Assign onclick listener, that removes the dialog completely -- the 
+    //Assign onclick listener, that removes the dialog completely -- the
     //opposite of step 2 above....step 5
-    cancel.onclick = ()=> document.body.removeChild(dlg);
+    ok.onclick = (): void => {
+        document.body.removeChild(dlg);
+    };
     //
-    //Append the cancel button to the dialog
-    dlg.appendChild(cancel);
+    //Append the OK button to the dialog
+    dlg.appendChild(ok);
     //
     //Alert the user to any variables logged
     if (extra.length>0){
