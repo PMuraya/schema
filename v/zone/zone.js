@@ -1649,20 +1649,33 @@ export var drivers;
             //Get the raw sql. It mut be defined by this time
             const sql = this.sql;
             //
-            //Get the pagination option
+            //Get the pagination option, e.g., {size: 50, pages: 3}
             const pagination = this.parent.options?.paginated;
             //
             //If pagination is not required, then return the raw sql
             if (!pagination)
                 return sql;
             //
-            //Get the sql limit, depending on the page size
-            const limit = pagination.size;
+            //The rows the parent homozone keeps, if it scrolls both ways, e.g.,
+            //{start: 50, rows: 150} for visits 51 to 200
+            const window = this.parent.window;
             //
-            //Get the sql offset; its the same as the size of the parent
-            //homozone -- the in the orientation direction if we are in pagination 
-            //cycle
-            const offset = this.parent.cycle.type === 'more' ? this.parent.effective_size[this.parent.orientation] : 0;
+            //Where they start, e.g., 50; the first row if there is no window
+            const start = window?.start ?? 0;
+            //
+            //Whether a page is being added below the rows loaded (a more cycle)
+            const adding = this.parent.cycle.type === 'more';
+            //
+            //Get the sql limit: the rows the window keeps when it is redrawn,
+            //e.g., 150; otherwise a page, e.g., 50
+            const limit = !adding && window ? window.rows : pagination.size;
+            //
+            //Get the sql offset: when adding a page, the first row after those
+            //loaded, counted from the window's start, e.g., 50 + 150 = 200 for
+            //the page after visits 51 to 200; otherwise the window's start
+            const offset = adding
+                ? start + this.parent.effective_size[this.parent.orientation]
+                : start;
             //
             //Use the limit and offset to constrain the sql
             return `
@@ -2192,6 +2205,17 @@ export var root;
         //Sentinel for supporting scrolling
         sentinel;
         //
+        //The sentinel at the top of the table, e.g., of the visit panel. It loads
+        //earlier rows when it comes into view, as the bottom one loads later rows
+        //(see init_observer). Why: rows dropped as the window moved down are
+        //needed again as the user scrolls back up
+        sentinel_top;
+        //
+        //Whether a page is being loaded, or the window moved. Why: the observer
+        //would otherwise start another load before the last one ends, e.g., while
+        //the user keeps scrolling
+        busy = false;
+        //
         constructor(
         //
         // The parent view in the view hierarchy.
@@ -2244,6 +2268,11 @@ export var root;
             //
             // If any errors occurred during the display process, report them.
             error.handler.current.report(this);
+            //
+            //After a redraw from outside the observer, e.g., a search or a tick,
+            //look again at the sentinels, in case one is already in view
+            if (cycle.type === 'repeat' && !this.busy)
+                this.recheck();
         }
         //
         //Clear the table element that hard way, i.e., by detaching it frombody the 
@@ -2367,43 +2396,318 @@ export var root;
             return true;
         }
         //
-        //Initialize the pagination observer, calling review with more data and the
-        //page number
+        //Initialize the pagination observer, which loads rows as the user
+        //scrolls. Why: a panel draws a page of rows at a time, e.g., 50 visits,
+        //and the observer loads the others when they are needed:
+        //- the bottom sentinel coming into view adds the next page or, once the
+        //  zone keeps all the pages it may (see paginated.pages), moves the window
+        //  down a page
+        //- the top sentinel coming into view moves the window up a page, unless it
+        //  starts at the first row
+        //e.g., with pages of 50 and 3 kept, scrolling down shows visits 1-150, then
+        //51-200; scrolling back up shows 1-150 again
         init_observer() {
             //
-            //If pagination is required...
-            if (this.pagination) {
+            //Without pagination there is nothing to observe
+            if (!this.pagination)
+                return;
+            //
+            //Load rows as the sentinels come into view
+            this.observer = new IntersectionObserver(async (entries) => {
                 //
-                //...initialize the intersection obsever 
-                this.observer = new IntersectionObserver(async (entries) => {
+                //The sentinels that have come into view, if any
+                const seen = entries
+                    .filter((entry) => entry.isIntersecting)
+                    .map((entry) => entry.target);
+                if (seen.length === 0)
+                    return;
+                //
+                //Load one page at a time. Why: the user may keep scrolling while a
+                //page loads, and two loads at once would mix their rows
+                if (this.busy)
+                    return;
+                this.busy = true;
+                //
+                //Whether the rows change; they do not at the end or at the top
+                let changed = false;
+                try {
                     //
-                    //If any of the entries is visible...
-                    const yes = entries.some(entry => entry.isIntersecting);
-                    //
-                    //Get the next page number from this zone's last page number if
-                    //it exists; otherwose return the first page
-                    const page_no = this.cycle.type === 'more' ? this.cycle.page_no + 1 : 1;
-                    //
-                    //...then load a new page
-                    if (yes) {
-                        await this.review({ type: 'more', page_no });
-                        //
-                        //Let the owner act on the newly loaded page, e.g., mark
-                        //its related rows green (see onmore)
-                        await this.onmore?.();
+                    //The bottom sentinel loads later rows...
+                    if (seen.includes(this.sentinel)) {
+                        changed = await this.page_down();
                     }
-                }, {
-                    // Use viewport as root
-                    root: null,
                     //
-                    // Trigger as soon as sentinel is 20% visible
-                    threshold: 0.2,
-                });
+                    //...and the top one earlier rows
+                    else if (this.sentinel_top && seen.includes(this.sentinel_top)) {
+                        changed = await this.page_up();
+                    }
+                }
+                finally {
+                    //
+                    //Allow the next load, even if this one failed
+                    this.busy = false;
+                }
                 //
-                //Add the sentinel to the observer. The sentinel must be available
-                //by  now
-                this.observer.observe(this.sentinel);
+                //If rows changed, look again: a sentinel still in view, e.g., in
+                //a short panel, then loads more without the user scrolling. Why
+                //only then: at the end of the rows, or at the top, it would
+                //otherwise look again for ever
+                if (changed)
+                    this.recheck();
+            }, {
+                //
+                //Use the viewport as the root, and react as soon as a sentinel is
+                //20% visible
+                root: null,
+                threshold: 0.2
+            });
+            //
+            //Watch the bottom sentinel; it must be available by now
+            this.observer.observe(this.sentinel);
+            //
+            //Watch the top sentinel too, if any; transposed zones have none
+            if (this.sentinel_top)
+                this.observer.observe(this.sentinel_top);
+        }
+        //
+        //Look again at whether the sentinels are in view, e.g., after a search
+        //leaves the bottom sentinel of the visit panel in view. Why: the observer
+        //only reports a sentinel coming into view, not one that is already there;
+        //watching a sentinel afresh makes it report where the sentinel is now
+        recheck() {
+            //
+            //Without an observer there is nothing to look at
+            if (!this.observer)
+                return;
+            //
+            //Watch each sentinel afresh...
+            for (const sentinel of [this.sentinel, this.sentinel_top]) {
+                //
+                //...skipping a missing one, e.g., the top one of a transposed zone
+                if (!sentinel)
+                    continue;
+                //
+                //Stop and start watching it, which makes the observer report it
+                this.observer.unobserve(sentinel);
+                this.observer.observe(sentinel);
             }
+        }
+        //
+        //The homozone whose rows are paginated, e.g., a panel's body (the
+        //ventity) rather than its margins. Why: the window and the page size
+        //belong to that homozone, while the observer belongs to its organizer
+        get paged_zone() {
+            return this.children?.by_position.find((zone) => Boolean(zone.options?.paginated));
+        }
+        //
+        //Load the rows below those shown: add the next page until the window is
+        //full, then move the window down a page, e.g., from visits 1-150 to
+        //51-200. Why both: adding fetches only the new rows, while moving keeps
+        //the panel to the window's size. Transposed zones, and zones that keep no
+        //window (no paginated.pages), only add pages. Returns whether the rows
+        //changed; they do not at the end of the rows
+        async page_down() {
+            //
+            //The paginated zone and its paging, e.g., {size: 50, pages: 3}
+            const zone = this.paged_zone;
+            const paging = zone?.options?.paginated;
+            //
+            //Without a window, only add a page, as pagination always did
+            if (!zone || !paging?.pages || zone.transposed) {
+                return await this.add_page();
+            }
+            //
+            //The rows loaded, and the most the window keeps, e.g., 100 and 150
+            const loaded = zone.effective_size[zone.orientation];
+            const most = paging.size * paging.pages;
+            //
+            //Add a page while the window is not full
+            if (loaded < most) {
+                return await this.add_page();
+            }
+            //
+            //Otherwise move the window down a page, e.g., from start 0 to 50
+            await this.slide((zone.window?.start ?? 0) + paging.size);
+            //
+            //The rows have changed
+            return true;
+        }
+        //
+        //Add the next page below the rows shown, then let the owner act on it,
+        //e.g., mark its related rows green (see onmore). Returns whether rows were
+        //added, e.g., true for visits 101-150, false past the last visit. Why: at
+        //the end of the rows the observer must stop looking (see init_observer)
+        async add_page() {
+            //
+            //The rows loaded so far, if paginated, e.g., 100
+            const zone = this.paged_zone;
+            const before = zone?.effective_size?.[zone.orientation] ?? 0;
+            //
+            //The next page number: one more than this zone's last one, if it has
+            //added pages; otherwise the first
+            const page_no = this.cycle.type === 'more' ? this.cycle.page_no + 1 : 1;
+            //
+            //Load the page
+            await this.review({ type: 'more', page_no });
+            //
+            //Let the owner act on it, e.g., mark its related rows green
+            await this.onmore?.();
+            //
+            //The rows loaded now, e.g., 150
+            const after = zone?.effective_size?.[zone.orientation] ?? 0;
+            //
+            //Whether rows were added
+            return after > before;
+        }
+        //
+        //Load the rows above those shown, by moving the window up a page, e.g.,
+        //from visits 51-200 to 1-150. Why: the rows dropped as the window moved
+        //down are needed again as the user scrolls back up. Returns whether the
+        //rows changed; they do not at the first row
+        async page_up() {
+            //
+            //The paginated zone; without one there is no window
+            const zone = this.paged_zone;
+            if (!zone)
+                return false;
+            //
+            //Its page size, e.g., 50; without one it is not paginated
+            const size = zone.options?.paginated?.size;
+            if (!size)
+                return false;
+            //
+            //Where the window starts; at the first row there is nothing above
+            const start = zone.window?.start ?? 0;
+            if (start === 0)
+                return false;
+            //
+            //Move the window up a page, but not above the first row
+            await this.slide(Math.max(0, start - size));
+            //
+            //The rows have changed
+            return true;
+        }
+        //
+        //Show the rows from the given start, as many as the window keeps, with
+        //the record at the top of the view kept in place, e.g., slide(50) shows
+        //visits 51-200, and the visit that was at the top is still there. Why a
+        //redraw rather than adding and dropping rows: zone numbers its rows,
+        //cells and ticks from the first row shown, and a redraw rebuilds them all
+        async slide(start) {
+            //
+            //The paginated zone; without one there is no window
+            const zone = this.paged_zone;
+            if (!zone)
+                return;
+            //
+            //Its paging, e.g., {size: 50, pages: 3}; without it there is no window
+            const paging = zone.options?.paginated;
+            if (!paging)
+                return;
+            //
+            //Hold the busy flag while the window moves, unless the caller holds it
+            //already, e.g., the observer. Why: while the rows are replaced, the
+            //sentinels report on the old rows, and their reports must be ignored
+            const holds = !this.busy;
+            this.busy = true;
+            try {
+                //
+                //Note the record at the top of the view, and where it is. Why
+                //before the redraw: the redraw replaces the rows
+                const anchor = this.view_anchor(zone);
+                //
+                //Set the new window: from the given start, as many rows as the
+                //pages kept, e.g., {start: 50, rows: 150}
+                zone.window = { start, rows: paging.size * (paging.pages ?? 1) };
+                //
+                //Redraw the rows of the new window
+                await this.review({ type: 'repeat' });
+                //
+                //Act on them, e.g., mark the related rows green
+                await this.onmore?.();
+                //
+                //Put the noted record back where it was, if it is still drawn
+                if (anchor)
+                    this.restore_view(zone, anchor);
+            }
+            finally {
+                //
+                //Release the flag, if this call took it
+                if (holds)
+                    this.busy = false;
+            }
+        }
+        //
+        //The record at the top of the given zone's view, and its distance from the
+        //top of the view, e.g., {key: '848', offset: -12}. Why: after the window
+        //moves, the view is scrolled so that this record is where it was
+        view_anchor(zone) {
+            //
+            //The top of the element that scrolls the rows, e.g., the panel
+            const top = this.scroller().getBoundingClientRect().top;
+            //
+            //The highest record whose row ends below the top of the view. Why look
+            //at every record: they are keyed by primary key, not in the order shown
+            let best = undefined;
+            for (const [key, row] of Object.entries(zone.cells_indexed ?? {})) {
+                //
+                //Where the record's row is; skip it if it is not drawn
+                const box = Object.values(row)[0]?.td.parentElement?.getBoundingClientRect();
+                if (!box)
+                    continue;
+                //
+                //Skip a row that ends above the top of the view
+                if (box.bottom <= top)
+                    continue;
+                //
+                //Keep the highest row so far
+                if (!best || box.top - top < best.offset)
+                    best = { key, offset: box.top - top };
+            }
+            //
+            //Return the record found, if any
+            return best;
+        }
+        //
+        //Scroll the view so that the noted record is again at the same distance
+        //from its top, e.g., after visits 1-50 are dropped above it. Why: without
+        //it, the rows would jump under the user as the window moves
+        restore_view(zone, anchor) {
+            //
+            //The element that scrolls the rows, e.g., the panel
+            const view = this.scroller();
+            //
+            //Where the noted record's row is now; nothing to do if it is not drawn
+            const box = Object.values(zone.cells_indexed?.[anchor.key] ?? {})[0]?.td.parentElement?.getBoundingClientRect();
+            if (!box)
+                return;
+            //
+            //Scroll by how far the row has moved, e.g., by the height of the 50
+            //rows added above it
+            view.scrollTop += (box.top - view.getBoundingClientRect().top) - anchor.offset;
+        }
+        //
+        //The element that scrolls this zone's rows: the nearest enclosing element
+        //that scrolls vertically, e.g., the panel, otherwise the page. Why: the
+        //view is measured and scrolled on it when the window moves
+        scroller() {
+            //
+            //Look up from the sentinels' wrapper...
+            let element = this.sentinel?.parentElement ?? null;
+            while (element) {
+                //
+                //...for an element whose content scrolls vertically
+                const overflow = getComputedStyle(element).overflowY;
+                const scrolls = (overflow === 'auto' || overflow === 'scroll') && element.scrollHeight > element.clientHeight;
+                if (scrolls)
+                    return element;
+                //
+                //Otherwise try its parent
+                element = element.parentElement;
+            }
+            //
+            //Otherwise the page scrolls
+            return this.document.scrollingElement ?? this.document.documentElement;
         }
         //
         //Sets the size of a zone, based on the (merged) axes
@@ -2454,6 +2758,13 @@ export var root;
                     id: 'sentinel',
                     className: this.transposed ? 'horizontal' : 'vertical'
                 });
+            //
+            //Create the top sentinel too, for loading earlier rows as the user
+            //scrolls up (see init_observer). Transposed zones page by columns and
+            //only add pages, so they have none
+            if (!this.transposed) {
+                this.sentinel_top = this.create_element('div', wrapper, { className: 'sentinel top' });
+            }
             //
             return table;
         }
@@ -2698,6 +3009,12 @@ export class homozone extends root.zone {
     //
     //Indicates whether this zone is paginated.  The default is that it is not
     is_paginated = false;
+    //
+    //The rows this homozone keeps, if it is paginated both ways: where they
+    //start and how many, e.g., {start: 50, rows: 150} for visits 51 to 200.
+    //Undefined means from the first row (see root.zone.slide). Why: a panel
+    //scrolled far down then holds those rows only, not every row
+    window;
     //
     //The name of this pollination agent, as required by the Ipollinator interface
     name = 'homozone';
@@ -7230,6 +7547,12 @@ export class canvas extends page {
     //took about 19s to draw in full; other canvases are unchanged
     page_size;
     //
+    //The number of pages each panel keeps as it scrolls, e.g., 3 keeps at
+    //most 150 rows of 50. Scrolling down past them loads the next page and
+    //drops the first; scrolling back up reloads it. Why a limit: a panel
+    //scrolled far down would otherwise hold every row, e.g., all 842 visits
+    window_pages = 3;
+    //
     constructor(
     //
     //The name of the database from wchi the visual entites are derived
@@ -7353,8 +7676,9 @@ export class canvas extends page {
         }
         ;
         //
-        //Use the choice to locate the cell of the undelying panel.
-        const cell = this.get_cell(fname, orientation, ref, choice, values);
+        //Use the choice to locate the cell of the undelying panel, first moving
+        //the panel's window to it if it is not drawn, e.g., a user far down
+        const cell = await this.locate_cell(fname, orientation, ref, choice, values);
         //
         //Select the cell
         cell.select();
@@ -7362,6 +7686,27 @@ export class canvas extends page {
         //Close the search and menu dialogs
         search.close();
         this.menu.close();
+    }
+    //
+    //Locate the cell of the chosen record, as get_cell does, first moving the
+    //panel's window to the record if it is not drawn, e.g., a user at
+    //position 612 while rows 1-150 are drawn. Why: the right-click Search
+    //lists every value of a column, including records far beyond those drawn
+    async locate_cell(fname, orientation, ref, choice, values) {
+        //
+        //The chosen record's primary key, if the choice is listed
+        const value = values.find((value) => value.cname === choice);
+        //
+        //The panel that lists it
+        const panel = ref.get_nearest_ventity(ref);
+        //
+        //Draw the record first, if it is not drawn
+        if (value && panel && !panel.cells_indexed?.[String(value.ename)]) {
+            await panel.go_to(String(value.ename));
+        }
+        //
+        //Locate its cell
+        return this.get_cell(fname, orientation, ref, choice, values);
     }
     //Use the reference cell and the primary key to locate the cell of the 
     // underlying panel.
@@ -7574,6 +7919,43 @@ export class canvas extends page {
         return result;
     }
     //
+    //The names of the entities that depend directly on the given one, i.e.,
+    //have a foreign key that refers to it, e.g., patient gives visit,
+    //appointment, allergy, history, invoice and note. Why: the Show
+    //Dependants button shows them with the given entity. Mandatory and
+    //optional foreign keys both count, since either refers to the entity
+    dependant_entities(given) {
+        //
+        //Collect the names of the dependant entities here
+        const result = new Set();
+        //
+        //Visit every entity of this database...
+        for (const current of Object.values(this.dbase.entities)) {
+            //
+            //...and each of its foreign keys
+            for (const col of Object.values(current.columns)) {
+                //
+                //Only foreign keys refer to other entities
+                if (!(col instanceof foreign))
+                    continue;
+                //
+                //Skip self references, e.g., a category whose parent is another
+                //category; the entity is shown anyway
+                if (col.is_hierarchical())
+                    continue;
+                //
+                //Keep the entity if the key refers to the given one, in this
+                //database, e.g., visit.patient refers to patient
+                if (col.ref.ename === given.name && col.ref.dbname === this.dbase.name) {
+                    result.add(current.name);
+                }
+            }
+        }
+        //
+        //Return the dependant entities
+        return result;
+    }
+    //
     //Convert a database entity to a virtual version
     get_ventity(entity) {
         //
@@ -7589,9 +7971,10 @@ export class canvas extends page {
         //
         //Derive options from the database's metadata; for now its only the
         //paging of the panel, if this canvas has a page size (see page_size),
-        //e.g., {paginated:{size:50}} for the clinic page
+        //and the pages it keeps (see window_pages), e.g., {paginated:{size:50,
+        //pages:3}} for the clinic page
         const options = this.page_size
-            ? { paginated: { size: this.page_size } }
+            ? { paginated: { size: this.page_size, pages: this.window_pages } }
             : {};
         //
         //Make the envelop resisable
@@ -8026,10 +8409,15 @@ export var margins;
                 // new cell
                 const cell2 = this.cells_indexed?.[row]?.[col];
                 //
-                //Theres an issue if the new cell cannot be found to match 
-                // the one before the page review
-                if (!cell2)
-                    throw new mutall_error(`Unable to find cell '[${row}, ${col} of a selector`);
+                //
+                //A ticked record outside the window has no new cell: keep the
+                //old one, so that the tick still counts (only its key is used,
+                //see collect_conditions), e.g., a visit ticked before scrolling
+                //far down
+                if (!cell2) {
+                    new_cells.push(cell);
+                    continue;
+                }
                 //
                 //Set the value ofte cell to true
                 cell2.io.value = true;
@@ -8714,28 +9102,170 @@ export class ventity extends panel {
         });
     }
     //
-    //Restore the selection state of this panel after a refresh.
+    //Restore the selection state of this panel after a refresh, e.g., the
+    //clicked visit shows selected again after a tick redraws the page. The
+    //selected record may be outside the window, e.g., after scrolling far
+    //down. Why it is then kept, not an error: it stays the panel's selection,
+    //and shows selected again when it is drawn
     restore_state() {
         //
-        //Get the selected cell
+        //Get the selected cell; continue only if there is one
         const cell = this.selection;
-        //
-        //Continue only if the selection cell is set
         if (!cell)
             return;
         //
-        //Extrat the cell's row and column indexstrings
+        //Extract the cell's row and column index strings
         const [row, col] = cell.index;
         //
-        //Get the panel's cell that matces this index
+        //Get the panel's cell that matches this index, if it is drawn
         const cell2 = this.cells_indexed?.[row]?.[col];
-        //
-        //It is an error if the previous selection cannot be restored
         if (!cell2)
-            throw new mutall_error(`Unable to restore the previus selection`);
+            return;
         //
         //Select the cell
         cell2.select();
+    }
+    //
+    //The primary keys of this panel's records in the order the panel shows
+    //them, each with whether it meets the given condition, if any, e.g.,
+    //[{key: '848', match: true}, ...]. Why the panel's own query, wrapped as
+    //for paging (see get_paginated_sql): positions then agree with the pages,
+    //so a record at position 612 is drawn when the window starts near it
+    async record_order(condition) {
+        //
+        //The panel's query; without one there are no records to order
+        const driver = this.driver;
+        if (!(driver instanceof drivers.sql_fuel) || !driver.sql)
+            return [];
+        //
+        //The condition as a flag, if any, e.g.,
+        //  , (x.`user.name` like '%otieno%') as m
+        const flag = condition ? `, ${condition} as m` : '';
+        //
+        //The keys in the panel's order, with the flag, e.g.,
+        //  select x.`user.user` as k, (...) as m from (...) as x
+        const query = `select x.\`${this.row_index}\` as k${flag} from (${driver.sql}) as x`;
+        //
+        //Run it on the panel's database
+        const rows = await this.exec_php('database', [this.get_dbase().name, false], 'get_sql_data', [query]);
+        //
+        //Return the keys, each flagged: a record matches if there was no
+        //condition, or if it meets it
+        return rows.map((row) => ({
+            key: String(row.k),
+            match: row.m === undefined || Number(row.m) === 1
+        }));
+    }
+    //
+    //Go to the given record: if it is not drawn, move the window to the page
+    //holding it, then scroll it into view. Returns its cell of the given
+    //column (or its first cell), or undefined if the panel does not list it,
+    //e.g., a record left out by a search. Why: Go to and the right-click
+    //Search can then reach any record, e.g., a user at position 612 moves the
+    //window to rows 551-700
+    async go_to(key, mark) {
+        //
+        //Hold the organizer's busy flag until the record is in view, unless it
+        //is held already. Why: the jump can leave a sentinel in view, e.g.,
+        //the top one, and its report would move the window again before the
+        //record is shown
+        const holds = !this.organizer.busy;
+        this.organizer.busy = true;
+        try {
+            //
+            //Draw the record, and show it
+            return await this.draw_record(key, mark);
+        }
+        finally {
+            //
+            //Release the flag, if this call took it...
+            if (holds)
+                this.organizer.busy = false;
+            //
+            //...and look again at the sentinels, now that the record is in
+            //view, e.g., to load more rows into a short panel
+            if (holds)
+                this.organizer.recheck();
+        }
+    }
+    //
+    //Draw the given record, moving the window to it if needed, and scroll it
+    //into view; the steps of go_to. Returns its cell of the given column, or
+    //its first cell, or undefined if the panel does not list it. Why a method
+    //of its own: go_to wraps these steps in the busy flag, e.g., for the user
+    //at position 612 the window moves to rows 551-700
+    async draw_record(key, mark) {
+        //
+        //Draw the record, if it is not drawn
+        if (!this.cells_indexed?.[key]) {
+            //
+            //The page size; without paging every record is drawn already
+            const size = this.options?.paginated?.size;
+            if (!size)
+                return undefined;
+            //
+            //The records in the panel's order
+            const order = await this.record_order();
+            //
+            //The record's position among them; unlisted records are not found
+            const position = order.findIndex((record) => record.key === key);
+            if (position < 0)
+                return undefined;
+            //
+            //Move the window to the page holding it, a page earlier for
+            //context, e.g., position 612 gives a start of 550
+            const start = Math.max(0, (Math.floor(position / size) - 1) * size);
+            await this.organizer.slide(start);
+        }
+        //
+        //The record's cells, now drawn
+        const row = this.cells_indexed?.[key];
+        if (!row)
+            return undefined;
+        //
+        //Its cell of the given column, if any, e.g., user.name...
+        const in_column = mark ? row[mark] : undefined;
+        //
+        //...otherwise its first cell
+        const found = in_column ?? Object.values(row)[0];
+        //
+        //Show it
+        found?.td.scrollIntoView({ block: 'center', inline: 'nearest' });
+        //
+        //Return it
+        return found;
+    }
+    //
+    //The key of the next record after the given one, in the panel's order,
+    //whose given column contains every word of the given text, wrapping round
+    //at the end, e.g., the next user whose name contains "otieno". Undefined
+    //if no record matches. Why: the toolbar's Go to button uses it to find a
+    //record among all the panel's records, not just the drawn ones
+    async find_next(mark, text, after) {
+        //
+        //Only a plain column name may go into the sql, e.g., user.name
+        if (!/^[\w.]+$/.test(mark))
+            return undefined;
+        //
+        //Some words are needed, e.g., "otieno"
+        if (ventity.words(text).length === 0)
+            return undefined;
+        //
+        //The records in order, flagged if they match
+        const order = await this.record_order(ventity.words_condition(`x.\`${mark}\``, text));
+        //
+        //Where to start looking: just after the given record, or at the top
+        //if there is none, e.g., position 613 after the record at 612
+        const from = after === undefined
+            ? 0
+            : order.findIndex((record) => record.key === after) + 1;
+        //
+        //The records from there to the end, then from the top. Why: so that
+        //pressing Go to again wraps round to the first match
+        const rest = [...order.slice(from), ...order.slice(0, from)];
+        //
+        //The first of them that matches, if any
+        return rest.find((record) => record.match)?.key;
     }
     //
     //Show the context menu on the clicked cell
@@ -8812,6 +9342,11 @@ export class ventity extends panel {
     //Override the homozone review method to show the organizing heterozone
     // instead
     async review(cycle = { type: 'initial' }) {
+        //
+        //Start the window again from the first row. Why: this review is a new
+        //look at the panel, e.g., after a tick re-sorts the rows (related ones
+        //first) or a search changes them, so the old window means nothing
+        this.window = undefined;
         //
         //Get the conditions from the parent page; there should be node if
         // this is the first time we are reviewing as the children are not yet
@@ -9067,9 +9602,22 @@ order by
             return [];
         const friend = mark.endsWith('_friend') ? undefined : alias_of(`${this.entity_name}_friend`);
         //
-        //The condition and the order: values starting with the first word first
+        //The words typed, if any, e.g., ['night', 'whe']
         const words = ventity.words(text);
-        const where = words.length ? `where ${ventity.words_condition(`review.${column}`, text)}` : `where review.${column} is not null and review.${column} <> ''`;
+        //
+        //Without words, any value that is not empty, e.g., the first dates of
+        //visits. Why compared as text (cast as char): a date or number
+        //compared with '' is an error in MySQL's strict mode ("Incorrect DATE
+        //value"), while as text the same test suits every column
+        const any_value = `where review.${column} is not null and cast(review.${column} as char) <> ''`;
+        //
+        //With words, the values that contain every one of them
+        const with_words = `where ${ventity.words_condition(`review.${column}`, text)}`;
+        //
+        //The condition to use
+        const where = words.length ? with_words : any_value;
+        //
+        //The order: with words, values starting with the first word come first
         const first = words.length ? `(review.${column} like ${ventity.quote(ventity.like_pattern(words[0], 'start'))}) desc, ` : '';
         //
         //The query

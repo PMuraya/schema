@@ -140,6 +140,16 @@ Sizing and positioning the sentinels for...
     width: 100%;
     height:1px;
 }
+/*
+...and the top sentinel, which loads earlier rows as the user scrolls up (see
+init_observer in zone.ts)*/
+.sentinel.top{
+    position:absolute;
+    top:0;
+    left:0;
+    width: 100%;
+    height:1px;
+}
 /* The row for creating new records (a creator margin) is hidden in a panel when
    - the panel has its own creators_hidden class, or
    - the page's body has the hide_creators class and the panel has not its own

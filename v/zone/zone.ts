@@ -8,7 +8,7 @@ import {
 
 //
 import { metadata_interface} from "../../../schema/v/code/library.js";
-import {label as qlabel,alias, expression} from "../../../schema/v/code/questionnaire.js";
+import {label as qlabel, alias, expression} from "../../../schema/v/code/questionnaire.js";
 import {io, io_type, radio, foreign_io} from "../../../schema/v/io/io.js";
 
 //import {
@@ -673,19 +673,19 @@ export interface table_option_interface extends view_option_interface {
     //
     //This is the method to execute when an io in a homozone loses focus. This
     //is needed to support auto-save
-    onblur:listener,
+    onblur: listener,
     //
     //The click event listener for a homozone cell
-    onclick:listener,
+    onclick: listener,
     //
     //The onchange event listener
-    onchange:listener,
+    onchange: listener,
     //
     //Listen to the context menu
-    oncontext_menu:listener,
+    oncontext_menu: listener,
     //
     //The double cliek event event listener
-    ondblclick:listener,
+    ondblclick: listener,
     //
     //Show/hide the indexing row. The default is hidden
     show_row_index:boolean,
@@ -711,8 +711,11 @@ export interface table_option_interface extends view_option_interface {
     //Show fields in update mode
     updateable:boolean,
     //
-    //If the homozone is paginated then provide the page size
-    paginated:{size:number},
+    //If the homozone is paginated then provide the page size, and the number
+    //of pages kept as it scrolls, e.g., {size: 50, pages: 3} keeps at most 150
+    //rows, dropping and reloading pages as the user scrolls down and up.
+    //Without pages, pages are only added, as the user scrolls down
+    paginated: {size: number, pages?: number},
     //
     //Check or change the labels of a record just before they are written to
     //the database, e.g., the tree view stamps a node's modified date
@@ -723,7 +726,7 @@ export interface table_option_interface extends view_option_interface {
 export type table_options = Partial<table_option_interface>;
 
 //Options for modifying the look of an axis extends those of a view
-export interface axis_option_interface extends table_option_interface{
+export interface axis_option_interface extends table_option_interface {
     //
     //The source of data for marking the axis
     source:axis_source,
@@ -769,9 +772,9 @@ export type pagination = {
 export abstract class tabulator extends view{
     // 
     //Redefine the tabulator opotions to be based on a table option interface
-    declare options?:table_options;
+    declare options?: table_options;
     //
-    constructor(parent?:view, options?:table_options){
+    constructor(parent?: view, options?: table_options) {
         //
         super(parent, options);
     }
@@ -978,7 +981,7 @@ export abstract class tabulator extends view{
     }
     //
     //Redefine the search to search the table option interface
-    search_option<x extends keyof table_options>(key:x):table_options[x]|undefined{
+    search_option<x extends keyof table_options>(key: x): table_options[x]|undefined {
         //
         return <table_options[x]> super.search_option(<keyof view_options>key);
     }
@@ -1126,7 +1129,7 @@ export namespace drivers{
         }
         //
         //Initializing the driver is about setting the axes
-        async init():Promise<void>{
+        async init(): Promise<void> {
             //
             //Get the directly specified  axes sources from the options
             const direct:coord<axis_source|undefined> = [
@@ -1737,7 +1740,7 @@ export namespace drivers{
 
         //Returns the options to be associated with a values-based axis of an sql
         //based driver
-        get_axis_options(cname:string):table_options{
+        get_axis_options(cname: string): table_options {
             //
             //Start by finding the field of this sql that matches the named 
             //column
@@ -1747,7 +1750,7 @@ export namespace drivers{
             if (!field) throw new mutall_error(`Field named '${cname}' is not found`);
             //
             //Compile the axis options, starting with the subject
-            const axis_options:table_options = {labels:field.labels};
+            const axis_options: table_options = {labels: field.labels};
             //
             //Add the field options, if any, to those of the axis
             if (field.options) Object.assign(axis_options, field.options);
@@ -1912,19 +1915,32 @@ export namespace drivers{
             //Get the raw sql. It mut be defined by this time
             const sql:string = this.sql!;
             //
-            //Get the pagination option
-            const pagination:{size:number}|undefined = this.parent.options?.paginated;
+            //Get the pagination option, e.g., {size: 50, pages: 3}
+            const pagination: {size: number, pages?: number}|undefined = this.parent.options?.paginated;
             //
             //If pagination is not required, then return the raw sql
             if (!pagination) return sql;
             //
-            //Get the sql limit, depending on the page size
-            const limit:number = pagination.size;
+            //The rows the parent homozone keeps, if it scrolls both ways, e.g.,
+            //{start: 50, rows: 150} for visits 51 to 200
+            const window: {start: number, rows: number}|undefined = this.parent.window;
             //
-            //Get the sql offset; its the same as the size of the parent
-            //homozone -- the in the orientation direction if we are in pagination 
-            //cycle
-            const offset:number = this.parent.cycle.type==='more' ? this.parent.effective_size![this.parent.orientation]:0;
+            //Where they start, e.g., 50; the first row if there is no window
+            const start: number = window?.start ?? 0;
+            //
+            //Whether a page is being added below the rows loaded (a more cycle)
+            const adding: boolean = this.parent.cycle.type === 'more';
+            //
+            //Get the sql limit: the rows the window keeps when it is redrawn,
+            //e.g., 150; otherwise a page, e.g., 50
+            const limit: number = !adding && window ? window.rows : pagination.size;
+            //
+            //Get the sql offset: when adding a page, the first row after those
+            //loaded, counted from the window's start, e.g., 50 + 150 = 200 for
+            //the page after visits 51 to 200; otherwise the window's start
+            const offset: number = adding
+                ? start + this.parent.effective_size![this.parent.orientation]
+                : start;
             //
             //Use the limit and offset to constrain the sql
             return `
@@ -2115,7 +2131,7 @@ export namespace drivers{
     //
     //Get the sql based on the referenced table to support editing of this
     //foreign key
-    async get_editor_parameters():Promise<[sql:string, options:table_options]>{
+    async get_editor_parameters(): Promise<[sql:string, options:table_options]> {
         //
         //Describe the given entity, focusiing on the resulting sql
         const result: [db: any, cnames: Array<string>, sql: string, max_records: string] =
@@ -2129,7 +2145,7 @@ export namespace drivers{
         //
         //Collect the options to support writing the data generated by the sql to
         //a database
-        const options:table_options = this.get_options(result[1]);
+        const options: table_options = this.get_options(result[1]);
         //
         //Return teh modified version of the sqql
         return [sql, options];
@@ -2173,7 +2189,7 @@ export namespace drivers{
 
     //Collect the options to support writing the data generated by the sql to
     //a database
-    get_options(cnames:Array<string>):table_options{
+    get_options(cnames: Array<string>): table_options {
         //
         //Destructure the column names to obtain the primary key column and the 
         // rest
@@ -2192,7 +2208,7 @@ export namespace drivers{
         //
         //Use the ticks option to collect labels to be associated with the
         //colummn names
-        const options:table_options = {
+        const options: table_options = {
             ticks:[
                 hide_friend,
                 primary_label,
@@ -2453,20 +2469,20 @@ export abstract class zone extends tabulator{
     abstract get table(): table;
     //
     //The intersection observer to support pagination
-    public observer?:IntersectionObserver;
+    public observer?: IntersectionObserver;
     //
     //Called after the observer has loaded (and shown) a further page of data.
     //Why: the zone that loads the page (a panel's organizer) is not the one
     //that knows about selections (the panel), so the panel needs a way to act
     //on new rows, e.g., to mark green the newly loaded patients of a ticked
     //clinic (without it, only the first 50 were marked)
-    public onmore?:()=>Promise<void>|void;
+    public onmore?: ()=>Promise<void>|void;
     //
     //Whether the user has typed into this zone since it was last reviewed.
     //Why: a popup holding a zone, e.g., the tree view's node editor, checks it
     //before closing, so that unsaved inputs are written, not lost. The zone's
     //wrapper sets it on any input; a review resets it
-    public input_has_changed:boolean = false;
+    public input_has_changed: boolean = false;
     //
     //A root zone has children, that are all homozones (in this version). A 
     // homozone has only itself as the child. A heterozone has many -- depending
@@ -2482,13 +2498,24 @@ export abstract class zone extends tabulator{
     //Sentinel for supporting scrolling
     public sentinel?:HTMLDivElement;
     //
+    //The sentinel at the top of the table, e.g., of the visit panel. It loads
+    //earlier rows when it comes into view, as the bottom one loads later rows
+    //(see init_observer). Why: rows dropped as the window moved down are
+    //needed again as the user scrolls back up
+    public sentinel_top?: HTMLDivElement;
+    //
+    //Whether a page is being loaded, or the window moved. Why: the observer
+    //would otherwise start another load before the last one ends, e.g., while
+    //the user keeps scrolling
+    public busy: boolean = false;
+    //
     constructor(
         //
         // The parent view in the view hierarchy.
         // Required for resolving unknown variables and linking into the visual structure.
         parent:view|undefined,
         //
-        options?:table_options,
+        options?: table_options,
         
     ){
         //
@@ -2544,6 +2571,10 @@ export abstract class zone extends tabulator{
         //
         // If any errors occurred during the display process, report them.
         error.handler.current.report(this);
+        //
+        //After a redraw from outside the observer, e.g., a search or a tick,
+        //look again at the sentinels, in case one is already in view
+        if (cycle.type === 'repeat' && !this.busy) this.recheck();
     }
     //
     //Restore the state that was before this zone was reviewed. Different zones
@@ -2683,45 +2714,299 @@ export abstract class zone extends tabulator{
         return true;
     }
     //
-    //Initialize the pagination observer, calling review with more data and the
-    //page number
-    init_observer():void{
+    //Initialize the pagination observer, which loads rows as the user
+    //scrolls. Why: a panel draws a page of rows at a time, e.g., 50 visits,
+    //and the observer loads the others when they are needed:
+    //- the bottom sentinel coming into view adds the next page or, once the
+    //  zone keeps all the pages it may (see paginated.pages), moves the window
+    //  down a page
+    //- the top sentinel coming into view moves the window up a page, unless it
+    //  starts at the first row
+    //e.g., with pages of 50 and 3 kept, scrolling down shows visits 1-150, then
+    //51-200; scrolling back up shows 1-150 again
+    init_observer(): void {
         //
-        //If pagination is required...
-        if (this.pagination){
+        //Without pagination there is nothing to observe
+        if (!this.pagination) return;
+        //
+        //Load rows as the sentinels come into view
+        this.observer = new IntersectionObserver(async (entries: Array<IntersectionObserverEntry>): Promise<void> => {
             //
-            //...initialize the intersection obsever 
-            this.observer = new IntersectionObserver(async entries => {
-                //
-                //If any of the entries is visible...
-                const yes:boolean = entries.some(entry=>entry.isIntersecting);
-                //
-                //Get the next page number from this zone's last page number if
-                //it exists; otherwose return the first page
-                const page_no:number = this.cycle.type==='more' ? this.cycle.page_no+1: 1
-                //
-                //...then load a new page
-                if (yes) {
-                    await this.review({type:'more', page_no});
-                    //
-                    //Let the owner act on the newly loaded page, e.g., mark
-                    //its related rows green (see onmore)
-                    await this.onmore?.();
-                }
-                },
-                {
-                    // Use viewport as root
-                    root: null,
-                    //
-                    // Trigger as soon as sentinel is 20% visible
-                    threshold: 0.2,
-                }
-            );
+            //The sentinels that have come into view, if any
+            const seen: Array<Element> = entries
+                .filter((entry: IntersectionObserverEntry): boolean => entry.isIntersecting)
+                .map((entry: IntersectionObserverEntry): Element => entry.target);
+            if (seen.length === 0) return;
             //
-            //Add the sentinel to the observer. The sentinel must be available
-            //by  now
-            this.observer.observe(this.sentinel!)
+            //Load one page at a time. Why: the user may keep scrolling while a
+            //page loads, and two loads at once would mix their rows
+            if (this.busy) return;
+            this.busy = true;
+            //
+            //Whether the rows change; they do not at the end or at the top
+            let changed: boolean = false;
+            try {
+                //
+                //The bottom sentinel loads later rows...
+                if (seen.includes(this.sentinel!)) {
+                    changed = await this.page_down();
+                }
+                //
+                //...and the top one earlier rows
+                else if (this.sentinel_top && seen.includes(this.sentinel_top)) {
+                    changed = await this.page_up();
+                }
+            }
+            finally {
+                //
+                //Allow the next load, even if this one failed
+                this.busy = false;
+            }
+            //
+            //If rows changed, look again: a sentinel still in view, e.g., in
+            //a short panel, then loads more without the user scrolling. Why
+            //only then: at the end of the rows, or at the top, it would
+            //otherwise look again for ever
+            if (changed) this.recheck();
+        }, {
+            //
+            //Use the viewport as the root, and react as soon as a sentinel is
+            //20% visible
+            root: null,
+            threshold: 0.2
+        });
+        //
+        //Watch the bottom sentinel; it must be available by now
+        this.observer.observe(this.sentinel!);
+        //
+        //Watch the top sentinel too, if any; transposed zones have none
+        if (this.sentinel_top) this.observer.observe(this.sentinel_top);
+    }
+    //
+    //Look again at whether the sentinels are in view, e.g., after a search
+    //leaves the bottom sentinel of the visit panel in view. Why: the observer
+    //only reports a sentinel coming into view, not one that is already there;
+    //watching a sentinel afresh makes it report where the sentinel is now
+    recheck(): void {
+        //
+        //Without an observer there is nothing to look at
+        if (!this.observer) return;
+        //
+        //Watch each sentinel afresh...
+        for (const sentinel of [this.sentinel, this.sentinel_top]) {
+            //
+            //...skipping a missing one, e.g., the top one of a transposed zone
+            if (!sentinel) continue;
+            //
+            //Stop and start watching it, which makes the observer report it
+            this.observer.unobserve(sentinel);
+            this.observer.observe(sentinel);
         }
+    }
+    //
+    //The homozone whose rows are paginated, e.g., a panel's body (the
+    //ventity) rather than its margins. Why: the window and the page size
+    //belong to that homozone, while the observer belongs to its organizer
+    get paged_zone(): homozone|undefined {
+        return this.children?.by_position.find((zone: homozone): boolean => Boolean(zone.options?.paginated));
+    }
+    //
+    //Load the rows below those shown: add the next page until the window is
+    //full, then move the window down a page, e.g., from visits 1-150 to
+    //51-200. Why both: adding fetches only the new rows, while moving keeps
+    //the panel to the window's size. Transposed zones, and zones that keep no
+    //window (no paginated.pages), only add pages. Returns whether the rows
+    //changed; they do not at the end of the rows
+    async page_down(): Promise<boolean> {
+        //
+        //The paginated zone and its paging, e.g., {size: 50, pages: 3}
+        const zone: homozone|undefined = this.paged_zone;
+        const paging: {size: number, pages?: number}|undefined = zone?.options?.paginated;
+        //
+        //Without a window, only add a page, as pagination always did
+        if (!zone || !paging?.pages || zone.transposed) {
+            return await this.add_page();
+        }
+        //
+        //The rows loaded, and the most the window keeps, e.g., 100 and 150
+        const loaded: number = zone.effective_size![zone.orientation];
+        const most: number = paging.size * paging.pages;
+        //
+        //Add a page while the window is not full
+        if (loaded < most) {
+            return await this.add_page();
+        }
+        //
+        //Otherwise move the window down a page, e.g., from start 0 to 50
+        await this.slide((zone.window?.start ?? 0) + paging.size);
+        //
+        //The rows have changed
+        return true;
+    }
+    //
+    //Add the next page below the rows shown, then let the owner act on it,
+    //e.g., mark its related rows green (see onmore). Returns whether rows were
+    //added, e.g., true for visits 101-150, false past the last visit. Why: at
+    //the end of the rows the observer must stop looking (see init_observer)
+    async add_page(): Promise<boolean> {
+        //
+        //The rows loaded so far, if paginated, e.g., 100
+        const zone: homozone|undefined = this.paged_zone;
+        const before: number = zone?.effective_size?.[zone.orientation] ?? 0;
+        //
+        //The next page number: one more than this zone's last one, if it has
+        //added pages; otherwise the first
+        const page_no: number = this.cycle.type === 'more' ? this.cycle.page_no + 1 : 1;
+        //
+        //Load the page
+        await this.review({type: 'more', page_no});
+        //
+        //Let the owner act on it, e.g., mark its related rows green
+        await this.onmore?.();
+        //
+        //The rows loaded now, e.g., 150
+        const after: number = zone?.effective_size?.[zone.orientation] ?? 0;
+        //
+        //Whether rows were added
+        return after > before;
+    }
+    //
+    //Load the rows above those shown, by moving the window up a page, e.g.,
+    //from visits 51-200 to 1-150. Why: the rows dropped as the window moved
+    //down are needed again as the user scrolls back up. Returns whether the
+    //rows changed; they do not at the first row
+    async page_up(): Promise<boolean> {
+        //
+        //The paginated zone; without one there is no window
+        const zone: homozone|undefined = this.paged_zone;
+        if (!zone) return false;
+        //
+        //Its page size, e.g., 50; without one it is not paginated
+        const size: number|undefined = zone.options?.paginated?.size;
+        if (!size) return false;
+        //
+        //Where the window starts; at the first row there is nothing above
+        const start: number = zone.window?.start ?? 0;
+        if (start === 0) return false;
+        //
+        //Move the window up a page, but not above the first row
+        await this.slide(Math.max(0, start - size));
+        //
+        //The rows have changed
+        return true;
+    }
+    //
+    //Show the rows from the given start, as many as the window keeps, with
+    //the record at the top of the view kept in place, e.g., slide(50) shows
+    //visits 51-200, and the visit that was at the top is still there. Why a
+    //redraw rather than adding and dropping rows: zone numbers its rows,
+    //cells and ticks from the first row shown, and a redraw rebuilds them all
+    async slide(start: number): Promise<void> {
+        //
+        //The paginated zone; without one there is no window
+        const zone: homozone|undefined = this.paged_zone;
+        if (!zone) return;
+        //
+        //Its paging, e.g., {size: 50, pages: 3}; without it there is no window
+        const paging: {size: number, pages?: number}|undefined = zone.options?.paginated;
+        if (!paging) return;
+        //
+        //Hold the busy flag while the window moves, unless the caller holds it
+        //already, e.g., the observer. Why: while the rows are replaced, the
+        //sentinels report on the old rows, and their reports must be ignored
+        const holds: boolean = !this.busy;
+        this.busy = true;
+        try {
+            //
+            //Note the record at the top of the view, and where it is. Why
+            //before the redraw: the redraw replaces the rows
+            const anchor: {key: string, offset: number}|undefined = this.view_anchor(zone);
+            //
+            //Set the new window: from the given start, as many rows as the
+            //pages kept, e.g., {start: 50, rows: 150}
+            zone.window = {start, rows: paging.size * (paging.pages ?? 1)};
+            //
+            //Redraw the rows of the new window
+            await this.review({type: 'repeat'});
+            //
+            //Act on them, e.g., mark the related rows green
+            await this.onmore?.();
+            //
+            //Put the noted record back where it was, if it is still drawn
+            if (anchor) this.restore_view(zone, anchor);
+        }
+        finally {
+            //
+            //Release the flag, if this call took it
+            if (holds) this.busy = false;
+        }
+    }
+    //
+    //The record at the top of the given zone's view, and its distance from the
+    //top of the view, e.g., {key: '848', offset: -12}. Why: after the window
+    //moves, the view is scrolled so that this record is where it was
+    view_anchor(zone: homozone): {key: string, offset: number}|undefined {
+        //
+        //The top of the element that scrolls the rows, e.g., the panel
+        const top: number = this.scroller().getBoundingClientRect().top;
+        //
+        //The highest record whose row ends below the top of the view. Why look
+        //at every record: they are keyed by primary key, not in the order shown
+        let best: {key: string, offset: number}|undefined = undefined;
+        for (const [key, row] of Object.entries(zone.cells_indexed ?? {})) {
+            //
+            //Where the record's row is; skip it if it is not drawn
+            const box: DOMRect|undefined = Object.values(row)[0]?.td.parentElement?.getBoundingClientRect();
+            if (!box) continue;
+            //
+            //Skip a row that ends above the top of the view
+            if (box.bottom <= top) continue;
+            //
+            //Keep the highest row so far
+            if (!best || box.top - top < best.offset) best = {key, offset: box.top - top};
+        }
+        //
+        //Return the record found, if any
+        return best;
+    }
+    //
+    //Scroll the view so that the noted record is again at the same distance
+    //from its top, e.g., after visits 1-50 are dropped above it. Why: without
+    //it, the rows would jump under the user as the window moves
+    restore_view(zone: homozone, anchor: {key: string, offset: number}): void {
+        //
+        //The element that scrolls the rows, e.g., the panel
+        const view: HTMLElement = this.scroller();
+        //
+        //Where the noted record's row is now; nothing to do if it is not drawn
+        const box: DOMRect|undefined = Object.values(zone.cells_indexed?.[anchor.key] ?? {})[0]?.td.parentElement?.getBoundingClientRect();
+        if (!box) return;
+        //
+        //Scroll by how far the row has moved, e.g., by the height of the 50
+        //rows added above it
+        view.scrollTop += (box.top - view.getBoundingClientRect().top) - anchor.offset;
+    }
+    //
+    //The element that scrolls this zone's rows: the nearest enclosing element
+    //that scrolls vertically, e.g., the panel, otherwise the page. Why: the
+    //view is measured and scrolled on it when the window moves
+    scroller(): HTMLElement {
+        //
+        //Look up from the sentinels' wrapper...
+        let element: HTMLElement|null = this.sentinel?.parentElement ?? null;
+        while (element) {
+            //
+            //...for an element whose content scrolls vertically
+            const overflow: string = getComputedStyle(element).overflowY;
+            const scrolls: boolean = (overflow === 'auto' || overflow === 'scroll') && element.scrollHeight > element.clientHeight;
+            if (scrolls) return element;
+            //
+            //Otherwise try its parent
+            element = element.parentElement;
+        }
+        //
+        //Otherwise the page scrolls
+        return (this.document.scrollingElement as HTMLElement|null) ?? this.document.documentElement;
     }
         
     //
@@ -2779,7 +3064,7 @@ export abstract class zone extends tabulator{
         //
         //Flag any typing in the table, e.g., a new node's name, so that a popup
         //holding this zone knows there are unsaved inputs
-        wrapper.oninput = ():void => {this.input_has_changed = true;};
+        wrapper.oninput = (): void => {this.input_has_changed = true;};
         //
         // Create the table inside the wrapper
         const table: HTMLTableElement =
@@ -2805,12 +3090,19 @@ export abstract class zone extends tabulator{
                 className: this.transposed ? 'horizontal' : 'vertical'
             });
         //
+        //Create the top sentinel too, for loading earlier rows as the user
+        //scrolls up (see init_observer). Transposed zones page by columns and
+        //only add pages, so they have none
+        if (!this.transposed) {
+            this.sentinel_top = this.create_element('div', wrapper, {className: 'sentinel top'});
+        }
+        //
         return table;
     }
 
     //
     //Get the element where the table is to be anchored
-    get anchor():HTMLElement{
+    get anchor(): HTMLElement {
         //
         //Use the document body if there is no user preferred anchoring element 
         if (!this.options?.anchor) return this.document.body;
@@ -2819,7 +3111,7 @@ export abstract class zone extends tabulator{
         if (this.options.anchor instanceof HTMLElement) return this.options.anchor; 
         //
         //The anchor is a css string: query the document
-        const element:HTMLElement|null = this.document.querySelector(this.options.anchor);
+        const element: HTMLElement|null = this.document.querySelector(this.options.anchor);
         //
         //The element must be a valid
         if (element) return element;
@@ -3069,6 +3361,12 @@ export class homozone extends root.zone implements Ipollinator, dataset{
     //Indicates whether this zone is paginated.  The default is that it is not
     public is_paginated:boolean = false;
     //
+    //The rows this homozone keeps, if it is paginated both ways: where they
+    //start and how many, e.g., {start: 50, rows: 150} for visits 51 to 200.
+    //Undefined means from the first row (see root.zone.slide). Why: a panel
+    //scrolled far down then holds those rows only, not every row
+    public window?: {start: number, rows: number};
+    //
     //The name of this pollination agent, as required by the Ipollinator interface
     public name:pollen_type = 'homozone';
     //
@@ -3288,7 +3586,7 @@ export class homozone extends root.zone implements Ipollinator, dataset{
     async onclick(cell:cell, evt?:MouseEvent):Promise<void>{
         //
         //The user can override the onclick behaviour using a table option
-        const override:listener|undefined  = this.search_option('onclick');
+        const override: listener|undefined  = this.search_option('onclick');
         if (override) {
             override(cell, evt); 
             return
@@ -3520,11 +3818,11 @@ export class homozone extends root.zone implements Ipollinator, dataset{
     //Returns the header/leftie margins of this homozone as new homozones; the
     //options allow us to customise a margin independent of the underlying 
     //homozone
-    get_header(options?:table_options):margins.margin{return this.get_margin(1, options)}
-    get_leftie(options?:table_options):margins.margin{return this.get_margin(0, options)}
+    get_header(options?: table_options): margins.margin {return this.get_margin(1, options)}
+    get_leftie(options?: table_options): margins.margin {return this.get_margin(0, options)}
 
     //Returns a margin homozone, derived from axes tick marks
-    get_margin(dim:0|1, options?:table_options):margins.margin{
+    get_margin(dim: 0|1, options?: table_options): margins.margin {
         //
         //Compile the margin zone
         return new margins.margin(dim, this, options);
@@ -3770,11 +4068,11 @@ export class homozone extends root.zone implements Ipollinator, dataset{
         const Record:record = record.create(cell); 
         //
         //Now save the cell's value to the database, to effect the update
-        const ok:boolean = await Record.write();
+        const ok: boolean = await Record.write();
         //
         //If successful, revert the cell to normal, i.e., non-edit mode and refresh
         //the zone. The user can skip the refresh if they so wish
-        if (ok){
+        if (ok) {
             //Revert this cell to normal (non-edit) mode by removing the current 
             //class
             cell.td.classList.remove('current');
@@ -3970,7 +4268,7 @@ export class homozone extends root.zone implements Ipollinator, dataset{
 // it has no data source, no parent container, and no configuration options.
 export class glade extends homozone {
     //
-    constructor(table_options?:table_options) {
+    constructor(table_options?: table_options) {
         //
         // Call the base homozone constructor with no parent and null data source
         super(null, undefined, table_options);
@@ -4036,7 +4334,7 @@ export namespace homo{
         get_1st_mark():string|undefined{
             //
             //Find the first tick that is not hidden
-            const tick:root.tick|undefined = this.ticks!.find(tick=>!tick.hidden);
+            const tick: root.tick|undefined = this.ticks!.find(tick=>!tick.hidden);
             //
             //Return the tick mark if its defined
             return tick ? tick.mark: undefined;
@@ -4096,7 +4394,7 @@ export namespace homo{
         //
         //An homoaxis is hidden if it is specified as hidden through the options 
         //specified at the homozone level -- in addition to the usual hidden option
-        get hidden():boolean{
+        get hidden(): boolean {
             //
             //Override the general procedure for determining hidding status by 
             //considering this axis (rather than general view)
@@ -4353,7 +4651,7 @@ export namespace homo{
                 //
                 //Add the field labels to the options, to create tick
                 //options
-                const new_options:table_options = {labels:field.labels, ...field.options};
+                const new_options: table_options = {labels: field.labels, ...field.options};
                 //
                 //Create a tick whose value is the same as the mark (as
                 //opposed to ticks whose values are null). 
@@ -4649,7 +4947,7 @@ export namespace homo{
         //Name of this pollination agemty as required by the Ipollinator interface
         public name:pollen_type = 'homo_tick';
         //
-        constructor(value:basic_value, parent:homo.axis, options?:table_options){
+        constructor(value: basic_value, parent: homo.axis, options?: table_options) {
             super(value, parent, options);
         }
 
@@ -4722,7 +5020,7 @@ export namespace homo{
         //A homo-tick is hidden if there is:-
         //- a hiding option targeting this tick or
         //- a more general hiddent option -- the one being overriden by thos method
-        get hidden():boolean{
+        get hidden(): boolean {
             //
             //Override the general procedure for determining hidding status by 
             //considering this tick (rather than general view)
@@ -4805,7 +5103,7 @@ export class axis extends root.axis{
 
     //In addition to the view hidding, if any of the axis homoaxis is 
     //hidden, then this one is also hidden
-    get hidden():boolean{
+    get hidden(): boolean {
         //
         //Check the usual hidden status
         if (super.hidden) return true;
@@ -4922,7 +5220,7 @@ export class heterozone extends root.zone{
         // Required for resolving unknown variables and linking into the visual structure.
         parent:view|undefined,
         //
-        options?:table_options,
+        options?: table_options,
         
     ){
         //The data for a heterozone is undefined
@@ -5757,7 +6055,7 @@ export abstract class grid extends tabulator{
     //- any of its ticks is hidden
     //- or any of its axis is hidden
     //- or the hidden option is set
-    get hidden():boolean{
+    get hidden(): boolean {
         //
         //Look both in the row and column direction for the hidden setting
         for(const dim of [0,1] as coord<0|1>){
@@ -5944,7 +6242,7 @@ export type axis_source =
     Array<basic_value>
     //
     //In this method the ticks of the axis are values of the same subject
-    |{type:'values', label?:field, values:Array<basic_value>, options?:table_options}
+    |{type: 'values', label?: field, values: Array<basic_value>, options?: table_options}
     //
     //In this method the ticks are associated with column metadata
     //from which aliased column and options can be deduced. The row index
@@ -5968,7 +6266,7 @@ export type ovule = basic_value|cell|input_element;
 export type input_element = HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement;
 
 //Traditional event listeners associated with a cell have this signature
-export type listener = (cell:cell, evt?:Event)=>Promise<void>;
+export type listener = (cell: cell, evt?: Event)=>Promise<void>;
 
 //Modelling the context menu choices
 export type choice = {
@@ -5983,7 +6281,7 @@ export type choice = {
 
 //The browser class was designed to support generation of seeds from the html
 //elements in the browser namespace.
-type element = {element:input_element, materials:Array<Ipollen>};
+type element = {element: input_element, materials: Array<Ipollen>};
 
 //The result of compiling raw metadata is a field.
 export class field extends view{
@@ -6074,7 +6372,7 @@ export class field extends view{
         const mark:string = this.name;
         //
         //The table options are those of this metadata
-        const table_options:table_options = this.options??{};
+        const table_options: table_options = this.options??{};
         //
         //The labels come from this metadata
         const labels:Array<label> = this.labels;
@@ -6193,13 +6491,13 @@ export class field extends view{
     }
     //
    //Extract options preceeding the column name, e.g., !, - +, etc
-    static extract_options(fname:string):{options:table_options, fname:string}{
+    static extract_options(fname: string): {options: table_options, fname: string} {
         //
         //Get the leading character
         const char:string = fname[0];
         //
         //Starting with an empty option....
-        const options:table_options = {};
+        const options: table_options = {};
         //
         //By default, an option will be extracted
         let extracted:boolean = true;
@@ -6350,7 +6648,7 @@ class pollinator extends view {
             const {key, value, source} = option;
             // 
             //Discard the key. The value is of type...
-            const labels:Array<label> = (value as table_options['labels'])!;
+            const labels: Array<label> = (value as table_options['labels'])!;
             //
             //For each label, construct the label/source turple
             for(const label of labels) result.push([label, source]);
@@ -6811,7 +7109,7 @@ export class record extends tabulator{
     // keys that form an identification index of the principal entity
     //The function returns true if successful; otherwise false. The extra
     //labels are written too, e.g., a foreign key found by resolve_structurals
-    async write(extra:Array<qlabel> = []):Promise<boolean>{
+    async write(extra: Array<qlabel> = []): Promise<boolean> {
         //
         //Use the view hierarchy to find and open the nearest database (and 
         // her dependants upto the 2nd generation) that are needed for writing 
@@ -6831,15 +7129,15 @@ export class record extends tabulator{
         const all_seeds:Array<seed> = this.harvest_seeds();
         //
         //Remove seeds that are not viable, i.e., have meanigless (null) ovules
-        const viable_seeds:Array<seed> = all_seeds.filter(seed=>seed.is_viable()); 
+        const viable_seeds: Array<seed> = all_seeds.filter(seed=>seed.is_viable()); 
         //
         //Turn computation seeds to questionnaire versions, i.e., from 
         //{value, col, alias} to [value, ename, cname, alias, dbase]
-        const labels:Array<qlabel> = [...viable_seeds.map(seed=>seed.label), ...extra];
+        const labels: Array<qlabel> = [...viable_seeds.map(seed=>seed.label), ...extra];
         //
         //Let the user check or change the labels before writing them, if they
         //so wish, e.g., the tree view stamps the modified date of a node
-        const modify_labels:((labels:Array<qlabel>)=>Promise<void>)|undefined = this.search_option('on_before_write');
+        const modify_labels: ((labels: Array<qlabel>)=>Promise<void>)|undefined = this.search_option('on_before_write');
         if (modify_labels) await modify_labels(labels);
         //
         //Log the labels for debugging purposes
@@ -6862,7 +7160,7 @@ export class record extends tabulator{
             //
             //Writing failed
             return false    
-        }else{
+        }else {
             //
             //The result is a runtime version.
             //
@@ -7034,40 +7332,40 @@ export class record extends tabulator{
     //- the only record that panel shows, or the only one in its table
     //- a record clicked (or singly ticked) in another panel that refers to
     //  it, e.g., a selected appointment gives a visit its patient and doctor
-    async resolve_structurals():Promise<{labels:Array<qlabel>, problems:Array<string>}>{
+    async resolve_structurals(): Promise<{labels: Array<qlabel>, problems: Array<string>}> {
         //
         //The labels to add and the problems found
-        const labels:Array<qlabel> = [];
-        const problems:Array<string> = [];
+        const labels: Array<qlabel> = [];
+        const problems: Array<string> = [];
         //
         //The panel of the new record, and its entity, e.g., visit; without a
         //panel there is nothing to check
-        const panel:ventity|undefined = this.ref.search_panel(this.ref);
+        const panel: ventity|undefined = this.ref.search_panel(this.ref);
         if (!panel) return {labels, problems};
-        const dbase:database = this.get_dbase();
-        const entity:entity|undefined = dbase.entities[panel.entity_name];
+        const dbase: database = this.get_dbase();
+        const entity: entity|undefined = dbase.entities[panel.entity_name];
         if (!entity) return {labels, problems};
         //
         //The values that will be written, from the seeds of this record
-        const seeds:Array<seed> = this.harvest_seeds();
+        const seeds: Array<seed> = this.harvest_seeds();
         //
         //Check each structural column
-        for (const col of entity.get_structural_cols()){
+        for (const col of entity.get_structural_cols()) {
             //
             //A column with a database default is filled by the database, e.g.,
             //visit.date with curdate()
             if (col.default !== null && col.default !== '' && col.default !== 'null') continue;
             //
             //An attribute must be given in the new row, e.g., a clinic's name
-            if (!(col instanceof foreign)){
-                if (record.seed_value(seeds, entity.name, col.name) === undefined){
+            if (!(col instanceof foreign)) {
+                if (record.seed_value(seeds, entity.name, col.name) === undefined) {
                     problems.push(`${col.name}: type it in the new row`);
                 }
                 continue;
             }
             //
             //A foreign key is resolved from the panels
-            const problem:string|undefined = await this.resolve_foreign(col, entity, panel, seeds, labels);
+            const problem: string|undefined = await this.resolve_foreign(col, entity, panel, seeds, labels);
             if (problem) problems.push(problem);
         }
         //
@@ -7077,12 +7375,12 @@ export class record extends tabulator{
     //
     //The value of the seed of the given column, if it has one that is not
     //empty, e.g., '2026-11-22' for visit.date
-    static seed_value(seeds:Array<seed>, ename:string, cname:string):string|undefined{
+    static seed_value(seeds: Array<seed>, ename: string, cname: string): string|undefined {
         //
         //Find the seed of the column whose value is a basic value
-        for (const seed of seeds){
+        for (const seed of seeds) {
             if (seed.col.entity.name !== ename || seed.col.name !== cname) continue;
-            const value:unknown = seed.label[0];
+            const value: unknown = seed.label[0];
             if (value === null || value === undefined || value === '') continue;
             if (typeof value === 'string' || typeof value === 'number') return String(value);
         }
@@ -7090,33 +7388,33 @@ export class record extends tabulator{
     }
     //
     //Quote a value as an sql string literal, e.g., O'Brien becomes 'O''Brien'
-    static quote(value:string):string{
+    static quote(value: string): string {
         return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
     }
     //
     //Escape text for showing in html, e.g., a friend such as "A <B>"
-    static escape(text:string):string{
+    static escape(text: string): string {
         return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
     //
     //The primary key of the record in the given panel that is clicked, or
     //else the only one ticked, if any, e.g., '1014'
-    static chosen_key(panel:ventity):string|undefined{
+    static chosen_key(panel: ventity): string|undefined {
         //
         //The clicked record
-        const clicked:cell|undefined = panel.selection;
+        const clicked: cell|undefined = panel.selection;
         if (clicked) return String(clicked.index[clicked.parent.orientation]);
         //
         //The only ticked record
-        const ticks:Array<cell> = record.ticks_of(panel);
+        const ticks: Array<cell> = record.ticks_of(panel);
         if (ticks.length === 1) return String(ticks[0].index[ticks[0].parent.orientation]);
         return undefined;
     }
     //
     //The ticked cells of the given panel's selector
-    static ticks_of(panel:ventity):Array<cell>{
-        const selector:margins.selector|undefined = panel.organizer.children?.by_position
-            .find((zone):zone is margins.selector => zone instanceof margins.selector);
+    static ticks_of(panel: ventity): Array<cell> {
+        const selector: margins.selector|undefined = panel.organizer.children?.by_position
+            .find((zone): zone is margins.selector => zone instanceof margins.selector);
         return [...(selector?.selections ?? [])];
     }
     //
@@ -7125,24 +7423,24 @@ export class record extends tabulator{
     //known. If they agree on one record that the seeds do not carry yet, a
     //label for it is added. Returns the problem to report, if any
     async resolve_foreign(
-        col:foreign,
-        entity:entity,
-        panel:ventity,
-        seeds:Array<seed>,
-        labels:Array<qlabel>
-    ):Promise<string|undefined>{
+        col: foreign,
+        entity: entity,
+        panel: ventity,
+        seeds: Array<seed>,
+        labels: Array<qlabel>
+    ): Promise<string|undefined> {
         //
         //The referenced table, e.g., patient, and its panel
-        const ref:string = col.ref.ename;
-        const ref_db:string = col.ref.dbname;
-        const ref_panel:ventity|undefined = panel.siblings.find(p=>p.entity_name === ref);
+        const ref: string = col.ref.ename;
+        const ref_db: string = col.ref.dbname;
+        const ref_panel: ventity|undefined = panel.siblings.find(p=>p.entity_name === ref);
         //
         //The candidate records, as primary keys, each with how it was found,
         //e.g., '1014' -> ['clicked']
-        const candidates:Map<string, Array<string>> = new Map();
-        const add = (key:string|undefined, source:string):void => {
+        const candidates: Map<string, Array<string>> = new Map();
+        const add = (key: string|undefined, source: string): void => {
             if (key === undefined) return;
-            const sources:Array<string> = candidates.get(key) ?? [];
+            const sources: Array<string> = candidates.get(key) ?? [];
             if (!sources.includes(source)) sources.push(source);
             candidates.set(key, sources);
         };
@@ -7153,62 +7451,62 @@ export class record extends tabulator{
         add(record.seed_value(seeds, ref, ref), 'clicked');
         //
         //Clicked, or the only one ticked, in the referenced panel
-        const ticks:Array<cell> = ref_panel ? record.ticks_of(ref_panel) : [];
+        const ticks: Array<cell> = ref_panel ? record.ticks_of(ref_panel) : [];
         if (ref_panel?.selection) add(String(ref_panel.selection.index[ref_panel.selection.parent.orientation]), 'clicked');
         if (ticks.length === 1) add(String(ticks[0].index[ticks[0].parent.orientation]), 'ticked');
         //
         //The only record the referenced panel shows, if it is showing
-        const showing:boolean = Boolean(ref_panel && !ref_panel.envelop?.classList.contains('hidden'));
-        const shown:Array<string> = Object.keys(ref_panel?.cells_indexed ?? {});
+        const showing: boolean = Boolean(ref_panel && !ref_panel.envelop?.classList.contains('hidden'));
+        const shown: Array<string> = Object.keys(ref_panel?.cells_indexed ?? {});
         if (showing && shown.length === 1) add(shown[0], 'the only one shown');
         //
         //Through another panel whose chosen record refers to the referenced
         //table by exactly one foreign key, e.g., appointment.patient
-        for (const other of panel.siblings){
+        for (const other of panel.siblings) {
             //
             //Skip the referenced panel itself
             if (other === ref_panel) continue;
             //
             //The other panel's chosen record, if any
-            const key:string|undefined = record.chosen_key(other);
+            const key: string|undefined = record.chosen_key(other);
             if (key === undefined) continue;
             //
             //Its foreign keys to the referenced table; one is needed
-            const other_entity:entity|undefined = this.get_dbase().entities[other.entity_name];
-            const links:Array<foreign> = Object.values(other_entity?.columns ?? {})
-                .filter((c):c is foreign => c instanceof foreign && c.ref.ename === ref && c.ref.dbname === ref_db && !c.is_hierarchical());
+            const other_entity: entity|undefined = this.get_dbase().entities[other.entity_name];
+            const links: Array<foreign> = Object.values(other_entity?.columns ?? {})
+                .filter((c): c is foreign => c instanceof foreign && c.ref.ename === ref && c.ref.dbname === ref_db && !c.is_hierarchical());
             if (links.length !== 1) continue;
             //
             //Read the referenced record of the chosen one
-            const ename:string = other.entity_name;
-            const rows:Array<{[k:string]:unknown}> = await this.exec_php_nonparam(
+            const ename: string = other.entity_name;
+            const rows: Array<{[k: string]: unknown}> = await this.exec_php_nonparam(
                 'database', 'get_sql_data',
                 [`select \`${links[0].name}\` as k from \`${ename}\` where \`${ename}\` = ${record.quote(key)}`],
                 [this.get_dbase().name, false]
             );
-            const value:unknown = rows[0]?.k;
+            const value: unknown = rows[0]?.k;
             if (value !== null && value !== undefined && value !== '') add(String(value), `the ${ename} selected`);
         }
         //
         //If nothing was found yet, the only record of the referenced table
-        if (candidates.size === 0){
-            const rows:Array<{[k:string]:unknown}> = await this.exec_php_nonparam(
+        if (candidates.size === 0) {
+            const rows: Array<{[k: string]: unknown}> = await this.exec_php_nonparam(
                 'database', 'get_sql_data', [`select \`${ref}\` as k from \`${ref}\` limit 2`], [ref_db, false]
             );
             if (rows.length === 1) add(String(rows[0].k), `the only ${ref}`);
         }
         //
         //None found: say how to give one
-        if (candidates.size === 0){
+        if (candidates.size === 0) {
             if (ticks.length > 1) return `${col.name}: ${ticks.length} ${ref} records are ticked; tick or click just one`;
-            const hidden:boolean = Boolean(ref_panel?.envelop?.classList.contains('hidden'));
+            const hidden: boolean = Boolean(ref_panel?.envelop?.classList.contains('hidden'));
             return `${col.name}: click (or tick) a ${ref} in the ${ref} panel${hidden ? ' (show the ' + ref + ' panel first)' : ''}`;
         }
         //
         //More than one found: name them, so the user can resolve it
-        if (candidates.size > 1){
-            const named:Array<string> = [...candidates].map(([key, sources]) => {
-                const friend:string|undefined = ref_panel?.cells_indexed?.[key]?.[`${ref}_friend`]?.td.textContent?.trim();
+        if (candidates.size > 1) {
+            const named: Array<string> = [...candidates].map(([key, sources]) => {
+                const friend: string|undefined = ref_panel?.cells_indexed?.[key]?.[`${ref}_friend`]?.td.textContent?.trim();
                 return `${record.escape(friend || ref + ' ' + key)} (${sources.join(', ')})`;
             });
             return `${col.name}: it is not clear which ${ref} -- ${named.join(' or ')}`;
@@ -7218,8 +7516,8 @@ export class record extends tabulator{
         //the table refers to the referenced one more than once: the label
         //would not say which of the foreign keys it is for
         const [key] = [...candidates.keys()];
-        const carried:boolean = record.seed_value(seeds, ref, ref) === key || record.seed_value(seeds, entity.name, col.name) === key;
-        const links:number = Object.values(entity.columns).filter(c=>c instanceof foreign && c.ref.ename === ref).length;
+        const carried: boolean = record.seed_value(seeds, ref, ref) === key || record.seed_value(seeds, entity.name, col.name) === key;
+        const links: number = Object.values(entity.columns).filter(c=>c instanceof foreign && c.ref.ename === ref).length;
         if (!carried && links === 1) labels.push([key, ref, ref, [], ref_db]);
         return undefined;
     }
@@ -7276,7 +7574,7 @@ export class record extends tabulator{
         const output1:Array<seed> = nearests.map(({sperm, seeds})=>seeds[0]);
         //
         //Remove non-viable seeds.
-        const output:Array<seed> = output1.filter(seed=>seed.is_viable());
+        const output: Array<seed> = output1.filter(seed=>seed.is_viable());
         //
         return output;       
     }
@@ -7523,7 +7821,7 @@ export class page extends view{
     static dragged_ventity:HTMLElement|undefined;
     //
     // the currently selected panel of this page
-    public selection?:panel;
+    public selection?: panel;
     //
     //The column of the selected panel whose name was clicked to select it.
     //Why: a selection then identifies both a panel and one of its columns,
@@ -7531,40 +7829,40 @@ export class page extends view{
     //panel and its birth column. The mark is the column's full name, e.g.,
     //patient.birth; the position is the column's place in a table row,
     //counting from 1, which is what the column's style needs
-    public selected_column?:{panel:panel, mark:string, position:number};
+    public selected_column?: {panel: panel, mark: string, position: number};
     //
     //The ticks being restored by a scenario: the ticked primary keys of each
     //table, e.g., clinic -> ['3'], patient -> ['127']. Why needed: a saved tick
     //may be a record beyond the first page of its panel, so no cell exists to
     //tick until the page is reviewed with it as a condition, which brings the
     //record to the top. The scenario then ticks the cells and empties this
-    public restored_ticks:Map<string, Array<string>> = new Map();
+    public restored_ticks: Map<string, Array<string>> = new Map();
     //
     //Show which column is selected by tinting all its cells. Why a style rule
     //rather than a class on each cell: rows drawn later -- after a tick, or
     //when scrolling loads more -- are tinted too, without any extra work. For
     //example, with patient.birth selected, the rule is
     //  #patient table tr > td:nth-child(3){background-color:#fff6c2}
-    show_selected_column():void{
+    show_selected_column(): void {
         //
         //Find the page's style element for the selected column, or create it
-        let style:HTMLStyleElement|null = this.document.getElementById('selected_column') as HTMLStyleElement|null;
-        if (!style){
+        let style: HTMLStyleElement|null = this.document.getElementById('selected_column') as HTMLStyleElement|null;
+        if (!style) {
             style = this.document.createElement('style');
             style.id = 'selected_column';
             this.document.head.appendChild(style);
         }
         //
         //Without a selected column there is nothing to tint
-        const selected:{panel:panel, mark:string, position:number}|undefined = this.selected_column;
-        if (!selected){
+        const selected: {panel: panel, mark: string, position: number}|undefined = this.selected_column;
+        if (!selected) {
             style.textContent = '';
             return;
         }
         //
         //The cells of the selected column: the same position in every row of
         //the selected panel's table, i.e., header, data and new-record rows
-        const cells:string = `#${selected.panel.envelop.id} table tr > td:nth-child(${selected.position})`;
+        const cells: string = `#${selected.panel.envelop.id} table tr > td:nth-child(${selected.position})`;
         //
         //Tint them pale yellow -- distinct from the green related rows, the
         //light green margins and the blue selected cell -- and make the header
@@ -7609,12 +7907,12 @@ export class page extends view{
                 const cells: Array<cell> = [...zone.selections.values()];
                 //
                 //Map the cells to primary key values
-                const ticked:Array<string> = cells.map(cell=>cell.index[cell.parent.orientation]);
+                const ticked: Array<string> = cells.map(cell=>cell.index[cell.parent.orientation]);
                 //
                 //Add the keys being restored by a scenario, if any, without
                 //repeating a ticked one, e.g., patient's ['127']
-                const restored:Array<string> = this.restored_ticks.get(panel.entity_name) ?? [];
-                const values:Array<string> = [...new Set([...ticked, ...restored.map(String)])];
+                const restored: Array<string> = this.restored_ticks.get(panel.entity_name) ?? [];
+                const values: Array<string> = [...new Set([...ticked, ...restored.map(String)])];
                 //
                 //Skip this selector if it has no selections
                 if (values.length===0) continue;
@@ -7639,7 +7937,7 @@ export class page extends view{
     // panels can be grouped meaningfully without having to place all of them 
     // on a single page. The given conditions enable us to relate one group of 
     // panels to another while maintaining this modular structure.
-    async review(which:cycle):Promise<void>{
+    async review(which: cycle): Promise<void> {
         //
         for(const panel of this.panels)  await panel.review(which);
     }
@@ -7649,7 +7947,7 @@ export class page extends view{
 //A canvas is a container view of automatically generated visual entities. Unlike a
 //a page, the virual entities in a canvas are produced algorithmically using the
 // given database name
-export class canvas extends page{
+export class canvas extends page {
     //
     //The context menu dialog element
     public menu:HTMLDialogElement;
@@ -7660,12 +7958,18 @@ export class canvas extends page{
     //paging changes what a page shows first, so a canvas opts in, e.g., the
     //clinic page sets 50 because its tables have about 1,000 rows each, which
     //took about 19s to draw in full; other canvases are unchanged
-    public page_size?:number;
+    public page_size?: number;
+    //
+    //The number of pages each panel keeps as it scrolls, e.g., 3 keeps at
+    //most 150 rows of 50. Scrolling down past them loads the next page and
+    //drops the first; scrolling back up reloads it. Why a limit: a panel
+    //scrolled far down would otherwise hold every row, e.g., all 842 visits
+    public window_pages: number = 3;
     //
     constructor(
         //
         //The name of the database from wchi the visual entites are derived
-        public dbname:string, 
+        public dbname: string, 
         //
         //The parent of this canvas in the view hierarchy
         parent: view | undefined,
@@ -7674,7 +7978,7 @@ export class canvas extends page{
         options?: sql.sql_options,
         //
         //The preferred sorting order of the visual entities on a page. 
-        public order?:Array<ename>
+        public order?: Array<ename>
     ){
         //
         super(parent, options);
@@ -7784,14 +8088,44 @@ export class canvas extends page{
         //If the choice was aborted, discontinue
         if (!choice) {search.close(); return}; 
         //
-        //Use the choice to locate the cell of the undelying panel.
-        const cell:cell = this.get_cell(fname, orientation, ref, choice, values);
+        //Use the choice to locate the cell of the undelying panel, first moving
+        //the panel's window to it if it is not drawn, e.g., a user far down
+        const cell: cell = await this.locate_cell(fname, orientation, ref, choice, values);
         //
         //Select the cell
         cell.select();
         //
         //Close the search and menu dialogs
         search.close(); this.menu.close(); 
+    }
+    //
+    //Locate the cell of the chosen record, as get_cell does, first moving the
+    //panel's window to the record if it is not drawn, e.g., a user at
+    //position 612 while rows 1-150 are drawn. Why: the right-click Search
+    //lists every value of a column, including records far beyond those drawn
+    async locate_cell(
+        fname: string,
+        orientation: 0|1,
+        ref: cell,
+        choice: string,
+        values: Array<{ename: number, cname: string}>
+    ): Promise<cell> {
+        //
+        //The chosen record's primary key, if the choice is listed
+        const value: {ename: number, cname: string}|undefined = values.find(
+            (value: {ename: number, cname: string}): boolean => value.cname === choice
+        );
+        //
+        //The panel that lists it
+        const panel: ventity|undefined = ref.get_nearest_ventity(ref);
+        //
+        //Draw the record first, if it is not drawn
+        if (value && panel && !panel.cells_indexed?.[String(value.ename)]) {
+            await panel.go_to(String(value.ename));
+        }
+        //
+        //Locate its cell
+        return this.get_cell(fname, orientation, ref, choice, values);
     }
     //Use the reference cell and the primary key to locate the cell of the 
     // underlying panel.
@@ -7895,7 +8229,7 @@ export class canvas extends page{
     //
     //Initialize the canvas to open a database and populate the panels with 
     // sorted visual entities
-    async init():Promise<void>{
+    async init(): Promise<void> {
         //
         //Open the canvas' database, putting it in the view hierarrchy
         this.dbase = await this.open_dbase(this.dbname);
@@ -7907,10 +8241,10 @@ export class canvas extends page{
         //
         //Order the entities by a a desired order if provided, otherwise use the 
         // entity depth
-        entities.sort((a,b)=>this.sort(a, b))
+        entities.sort((a, b)=>this.sort(a, b))
         //
         //Map the entities to the visual versions
-        const ventities:Array<ventity> = entities.map(entity => this.get_ventity(entity));
+        const ventities: Array<ventity> = entities.map(entity => this.get_ventity(entity));
         //
         //Set the canvas's panels to the visual entities
         this.panels = ventities; 
@@ -7918,16 +8252,16 @@ export class canvas extends page{
     //
     //Sorty entities a and b according to some pre-provided order, if any; otherwise
     //use the entity depth
-    sort(a:entity, b:entity):number{
+    sort(a: entity, b: entity): number {
         //
         //If there is no preferred sorting order, then use the entity depths
         if (!this.order) return (a.depth??0) - (b.depth??0);
         //
         //Find the index of entity a in the sorting order list
-        const a1:number|undefined = this.order.findIndex(ename=>ename===a.name);
+        const a1: number|undefined = this.order.findIndex(ename=>ename===a.name);
         //
         //Find the index of entity b in the sorting order list
-        const b1:number|undefined = this.order.findIndex(ename=>ename===b.name);
+        const b1: number|undefined = this.order.findIndex(ename=>ename===b.name);
         //
         //There is a preferred sorting order. Use it
         return (a1??0) - (b1??0);
@@ -7943,24 +8277,24 @@ export class canvas extends page{
     //optional is true, in which case nullable ones are followed too, e.g.,
     //visit.appointment adds appointment. The given entity itself is not
     //included
-    supporting_entities(given:entity, optional:boolean):Set<string>{
+    supporting_entities(given: entity, optional: boolean): Set<string> {
         //
         //Collect the names of the supporting entities here
-        const result:Set<string> = new Set();
+        const result: Set<string> = new Set();
         //
         //Entities waiting to be visited. Why a list rather than recursion: the
         //walk stops naturally at cycles (an entity is visited only once),
         //e.g., if two tables referred to each other
-        const pending:Array<entity> = [given];
+        const pending: Array<entity> = [given];
         //
         //Visit each pending entity...
-        while (pending.length > 0){
+        while (pending.length > 0) {
             //
             //Get the next entity to visit
-            const current:entity = pending.pop()!;
+            const current: entity = pending.pop()!;
             //
             //...and follow each of its foreign keys
-            for (const col of Object.values(current.columns)){
+            for (const col of Object.values(current.columns)) {
                 //
                 //Only foreign keys lead to supporting entities
                 if (!(col instanceof foreign)) continue;
@@ -7980,7 +8314,7 @@ export class canvas extends page{
                 //
                 //Get the referenced entity; skip it if it is not in this
                 //database's metadata
-                const referenced:entity|undefined = this.dbase!.entities[col.ref.ename];
+                const referenced: entity|undefined = this.dbase!.entities[col.ref.ename];
                 if (!referenced) continue;
                 //
                 //Skip entities already collected (or the given one), so that
@@ -7998,31 +8332,67 @@ export class canvas extends page{
         return result;
     }
     //
+    //The names of the entities that depend directly on the given one, i.e.,
+    //have a foreign key that refers to it, e.g., patient gives visit,
+    //appointment, allergy, history, invoice and note. Why: the Show
+    //Dependants button shows them with the given entity. Mandatory and
+    //optional foreign keys both count, since either refers to the entity
+    dependant_entities(given: entity): Set<string> {
+        //
+        //Collect the names of the dependant entities here
+        const result: Set<string> = new Set();
+        //
+        //Visit every entity of this database...
+        for (const current of Object.values(this.dbase!.entities)) {
+            //
+            //...and each of its foreign keys
+            for (const col of Object.values(current.columns)) {
+                //
+                //Only foreign keys refer to other entities
+                if (!(col instanceof foreign)) continue;
+                //
+                //Skip self references, e.g., a category whose parent is another
+                //category; the entity is shown anyway
+                if (col.is_hierarchical()) continue;
+                //
+                //Keep the entity if the key refers to the given one, in this
+                //database, e.g., visit.patient refers to patient
+                if (col.ref.ename === given.name && col.ref.dbname === this.dbase!.name) {
+                    result.add(current.name);
+                }
+            }
+        }
+        //
+        //Return the dependant entities
+        return result;
+    }
+    //
     //Convert a database entity to a virtual version
-    get_ventity(entity:entity):ventity{
+    get_ventity(entity: entity): ventity {
         //
         //The row index is the primary key 
-        const row_index:string = entity.name + "." + entity.name;
+        const row_index: string = entity.name + "." + entity.name;
         //
         //The envelop is an automatically generated element or manual one if it exists
         //to represent the visual entity
-        const envelop:HTMLElement = this.get_envelop(entity); 
+        const envelop: HTMLElement = this.get_envelop(entity); 
         //
         //The parent of the visual entity is this canvas
-        const parent:page = this; 
+        const parent: page = this; 
         //
         //Derive options from the database's metadata; for now its only the
         //paging of the panel, if this canvas has a page size (see page_size),
-        //e.g., {paginated:{size:50}} for the clinic page
-        const options:sql.sql_options = this.page_size
-            ? {paginated:{size:this.page_size}}
+        //and the pages it keeps (see window_pages), e.g., {paginated:{size:50,
+        //pages:3}} for the clinic page
+        const options: sql.sql_options = this.page_size
+            ? {paginated: {size: this.page_size, pages: this.window_pages}}
             : {};
         //
         //Make the envelop resisable
         panel.enable_resize(envelop);
         //
         //Create and return the virtual entity
-        return new ventity(row_index, envelop, parent,entity.name, options);
+        return new ventity(row_index, envelop, parent, entity.name, options);
     }
     //
     //The envelop is an automatically generated draggable element or manual one 
@@ -8032,19 +8402,19 @@ export class canvas extends page{
             <p>Schools Database</p>
         </div>
     */
-    get_envelop(entity:entity):HTMLElement{
+    get_envelop(entity: entity): HTMLElement {
         //
         //Search for a virtual entity tag that matches the entity name
-        const elem:HTMLElement|null = this.document.getElementById(entity.name);
+        const elem: HTMLElement|null = this.document.getElementById(entity.name);
         //
         //Retun teh element, if its found
         if (elem) return elem;
         //
         //Use an anchor tag if provided
-        const search:string|HTMLElement|undefined = this.search_option('anchor');
+        const search: string|HTMLElement|undefined = this.search_option('anchor');
         //
         //Define the deires anchor
-        let anchor:HTMLElement;
+        let anchor: HTMLElement;
         //
         //If the search yields no result, then use the html body element
         if (!search) anchor = this.document.body;
@@ -8053,9 +8423,9 @@ export class canvas extends page{
         else if (search instanceof HTMLElement) anchor=search;
         //
         //Otherwise search for the option
-        else{
+        else {
             //
-            const found:HTMLElement|null = this.document.querySelector(search);
+            const found: HTMLElement|null = this.document.querySelector(search);
             //
             //If the named anchor is found, then its the anchor
             if (found) anchor=found;
@@ -8064,20 +8434,20 @@ export class canvas extends page{
         //
         //If no such enement is found, then create the htmll code that matches 
         // the snippet. Let the div be draggable
-        const div:HTMLElement = this.create_element('div', anchor, {
-            id:entity.name, 
-            className:'panel',
+        const div: HTMLElement = this.create_element('div', anchor, {
+            id: entity.name, 
+            className: 'panel',
             //
             //Setting draggable as a boolean is not working in HTML5. Try setting
             //it as an attribute
-            draggable:true
+            draggable: true
         });
         //
         //Set the draggable attribute. This works as expected 
         div.setAttribute('draggable', 'true');
         //
         //Create the p tag to contain the entity title
-        this.create_element('p', div,  {textContent:entity.title??entity.name});
+        this.create_element('p', div,  {textContent: entity.title??entity.name});
         //
         //Return the div element
         return div;
@@ -8102,7 +8472,7 @@ export interface container extends view{
 }
 
 //The margins namespace
-export namespace margins{
+export namespace margins {
     //
     //A
     //
@@ -8136,7 +8506,7 @@ export namespace margins{
             const driver_source:data_source = {type:'axis', dim, base:parent};
             //
             //Define the default options
-            const defaults:table_options = {
+            const defaults: table_options = {
                 //
                 //The io type is read-only
                 io_type:'read_only'
@@ -8165,11 +8535,11 @@ export namespace margins{
         //prefix only repeats it and widens the columns. Names of columns from
         //other entities keep their prefix, so that they stay unambiguous. Only
         //what is shown changes; the column names used in sql do not
-        override display_value(cell:cell, value:basic_value):void{
+        override display_value(cell: cell, value: basic_value): void {
             //
             //Shorten the column names only; other margins show other things,
             //e.g., the selector margin shows tick boxes
-            const shown:basic_value = this.dim===1 ? this.shorten(value) : value;
+            const shown: basic_value = this.dim===1 ? this.shorten(value) : value;
             super.display_value(cell, shown);
             //
             //When the pointer rests on a column's header, show the column's
@@ -8178,7 +8548,7 @@ export namespace margins{
             //contacted on behalf of the patient". Why: a short header such as
             //"contact" does not say what the column holds. The browser shows
             //an element's title attribute as such a hint (a tooltip)
-            if (this.dim===1 && typeof value === 'string'){
+            if (this.dim===1 && typeof value === 'string') {
                 cell.td.title = this.column_title(value);
             }
         }
@@ -8188,39 +8558,39 @@ export namespace margins{
         //Why fall back: some columns have no description, e.g., patient.sex,
         //and the friend is not a database column at all, yet the hint should
         //always say what the column is
-        column_title(full_name:string):string{
+        column_title(full_name: string): string {
             //
             //The panel's entity, e.g., patient, through which the database is
             //found
-            const base:any = this.parent;
-            const entity:entity|undefined = base?.row_index_col?.entity;
+            const base: any = this.parent;
+            const entity: entity|undefined = base?.row_index_col?.entity;
             //
             //The friend column, e.g., patient_friend, is a row's readable
             //identity rather than a database column
-            if (entity && full_name === entity.name + '_friend'){
+            if (entity && full_name === entity.name + '_friend') {
                 return `The ${entity.name}'s readable identity: its identifying values, and those of its parents, joined with /`;
             }
             //
             //Split the full name into entity and column, e.g., patient and
             //contact; a name without a dot is not a column
-            const dot:number = full_name.indexOf('.');
+            const dot: number = full_name.indexOf('.');
             if (!entity || dot < 0) return full_name;
-            const ename:string = full_name.slice(0, dot);
-            const cname:string = full_name.slice(dot + 1);
+            const ename: string = full_name.slice(0, dot);
+            const cname: string = full_name.slice(dot + 1);
             //
             //Find the column in the panel's database. Why the database and not
             //just the panel's entity: a column may come from another entity
-            const column:column|undefined = entity.dbase.entities[ename]?.columns[cname];
+            const column: column|undefined = entity.dbase.entities[ename]?.columns[cname];
             //
             //Use the column's title if it has one, otherwise its full name
-            const title:string|undefined = column?.title;
+            const title: string|undefined = column?.title;
             return title ? title : full_name;
         }
         //
         //Drop the panel's entity prefix from a column name, e.g., in the
         //patient panel, patient.birth becomes birth and patient_friend becomes
         //friend, while user.name would stay as it is
-        shorten(value:basic_value):basic_value{
+        shorten(value: basic_value): basic_value {
             //
             //Only names (strings) are shortened
             if (typeof value !== 'string') return value;
@@ -8228,8 +8598,8 @@ export namespace margins{
             //The panel's entity name, e.g., patient. Why two places: a visual
             //entity knows its name directly; another panel knows it through its
             //row index column
-            const base:any = this.parent;
-            const ename:string|undefined = base?.entity_name ?? base?.row_index_col?.entity?.name;
+            const base: any = this.parent;
+            const ename: string|undefined = base?.entity_name ?? base?.row_index_col?.entity?.name;
             if (!ename) return value;
             //
             //Drop the prefix of the panel's own columns, e.g., patient.birth
@@ -8262,7 +8632,7 @@ export namespace margins{
         ){
             //
             //The default settings of a creator
-            const defaults:table_options = {
+            const defaults: table_options = {
                 //
                 //The io type of a creator depends on the context. Ths means the io
                 //is determned from database columns
@@ -8359,7 +8729,7 @@ export namespace margins{
             const [row, col] = this.orientate(['null', this.orientation], cname);
             //
             //Get the cell; it is an error if the creator has no such column
-            const cell:cell|undefined = this.cells_indexed?.[row]?.[col];
+            const cell: cell|undefined = this.cells_indexed?.[row]?.[col];
             if (!cell) throw new mutall_error(`Cell [null][${cname}] is not found in the creator`);
             //
             //Set the cell's io value
@@ -8373,7 +8743,7 @@ export namespace margins{
         //Tracking selections as a set of cells
         public selections:Set<cell>=new Set();
         //
-        constructor(dim:0|1, parent:homozone, options?:table_options){
+        constructor(dim: 0|1, parent: homozone, options?: table_options) {
             //
             //The io type is a checkbox in edit mode; the user can overide it
             super(dim, parent, {io_type:'checkbox', mode:'edit', ...options})
@@ -8413,25 +8783,25 @@ export namespace margins{
             if (!ventity) throw new mutall_error(`Nearest panel not found`);
             //
             //The parent of a visual entity is a page; review it. Its not the first time
-            await ventity.parent.review({type:'repeat'});
+            await ventity.parent.review({type: 'repeat'});
             //
             //Scroll the record just ticked into view. Why: the review redraws
             //every panel with the related rows at the top, which can leave the
             //ticked record out of sight, e.g., a visit ticked 120 rows down.
             //Unticking does not scroll
-            if (checked){
+            if (checked) {
                 //
                 //The ticked cell's row and column. Why find it again: the
                 //review redraws the selector, so the old cell is gone and a new
                 //one restores the tick (see restore_state)
-                const row:basic_value = cell.index[0];
-                const col:basic_value = cell.index[1];
-                const again:cell|undefined = [...this.selections].find(
+                const row: basic_value = cell.index[0];
+                const col: basic_value = cell.index[1];
+                const again: cell|undefined = [...this.selections].find(
                     c=>c.index[0]===row && c.index[1]===col
                 );
                 //
                 //Scroll it into view, within its panel and the page as needed
-                again?.td.scrollIntoView({block:'nearest', inline:'nearest', behavior:'smooth'});
+                again?.td.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'smooth'});
             }
         }
         //
@@ -8455,9 +8825,15 @@ export namespace margins{
                 // new cell
                 const cell2:cell|undefined = this.cells_indexed?.[row]?.[col];
                 //
-                //Theres an issue if the new cell cannot be found to match 
-                // the one before the page review
-                if (!cell2) throw new mutall_error(`Unable to find cell '[${row}, ${col} of a selector`); 
+                //
+                //A ticked record outside the window has no new cell: keep the
+                //old one, so that the tick still counts (only its key is used,
+                //see collect_conditions), e.g., a visit ticked before scrolling
+                //far down
+                if (!cell2) {
+                    new_cells.push(cell);
+                    continue;
+                }
                 //
                 //Set the value ofte cell to true
                 cell2.io!.value = true;
@@ -8567,7 +8943,7 @@ export namespace margins{
         async onchange(cell:cell, evt?:MouseEvent):Promise<void>{
             //
             //If the user wishes to handle this event themselves, then respect it.
-            let onchange:listener|undefined;
+            let onchange: listener|undefined;
             if (onchange=this.search_option('onchange')) return await onchange(cell);
             //
             //At this point the user does not want to handle the onchange event themselses
@@ -8603,11 +8979,11 @@ export namespace margins{
             //doctor panel". Why before writing: the database would refuse it
             //with a message that is hard to act on
             const {labels, problems} = await myrecord.resolve_structurals();
-            if (problems.length){
+            if (problems.length) {
                 //
                 //Name the record, e.g., "The new visit cannot be saved yet"
-                const ename:string = this.get_nearest_ventity(this)?.entity_name ?? 'record';
-                const items:string = problems.map(p=>`<li>${p}</li>`).join('');
+                const ename: string = this.get_nearest_ventity(this)?.entity_name ?? 'record';
+                const items: string = problems.map(p=>`<li>${p}</li>`).join('');
                 myalert(`<p>The new ${ename} cannot be saved yet:</p><ul>${items}</ul>`);
                 //
                 //Untick the save button, so it can be pressed again once the
@@ -8618,7 +8994,7 @@ export namespace margins{
             }
             //
             // Write the record to the databanase, with any foreign keys found
-            const ok:boolean = await myrecord.write(labels);
+            const ok: boolean = await myrecord.write(labels);
             //
             //Uncheck the io if the writing failed
             if (!ok && cell.io instanceof radio) cell.io.input.checked=false;
@@ -8665,14 +9041,14 @@ export namespace margins{
     //The homozone to support cleaning/deleting of records. Yest to be implemented
     export class deleter extends homozone{
         //
-        constructor(driver_source?: data_source | undefined, options?: table_options, parent?: view){
+        constructor(driver_source?: data_source | undefined, options?: table_options, parent?: view) {
             super(driver_source, parent, options)
         }
     }
 }
 //
 //Options for controlling  pannels
-export interface panel_option_interface extends table_option_interface{
+export interface panel_option_interface extends table_option_interface {
     //
     //Should the data source be transposed or not
     transposed:boolean;
@@ -8687,15 +9063,15 @@ export interface panel_option_interface extends table_option_interface{
     //Show only the records whose given column (its mark) contains the given
     //text, e.g., {mark:'visit.complaint', text:'wheez'} -- the toolbar's
     //Search. The panel's ticked and clicked records are always shown too
-    search:{mark:string, text:string};
+    search: {mark: string, text: string};
     //
     //Types of fields to show. The default is ['friend', 'attributes']
-    fields:Array<field_type>,
+    fields: Array<field_type>,
     //
     //What to do after the panel is reviewed; the default is nothing. E.g., the
     //tree view's insert editor resets the creator's parent and sorter, so that
     //the next new node is placed correctly
-    on_after_review:(panel:panel, cycle:cycle)=>Promise<void>
+    on_after_review: (panel: panel, cycle: cycle)=>Promise<void>
 }
 ///
 // Types of fields that can be displayed in this panel
@@ -8731,7 +9107,7 @@ export class panel extends homozone {
     //
     //The envelop of a panel is the html element that contains it. An anchor is
     //the parent of the envelop
-    public envelop:HTMLElement;
+    public envelop: HTMLElement;
     //
     //The creator homozone for this panel
     public creator:margins.creator;
@@ -8749,7 +9125,7 @@ export class panel extends homozone {
         //
         //The container element of this panel. This allows us to specify that the
         // anchor of a panel is not an option
-        envelop:string|HTMLElement,
+        envelop: string|HTMLElement,
         //
         //Parant in the view hierarchy
         parent: view|undefined,
@@ -8798,7 +9174,7 @@ export class panel extends homozone {
         ];
         //
         //Presently, there are no specific options associated with the homozone
-        this.organizer = new heterozone(plan, parent, {anchor:this.envelop})
+        this.organizer = new heterozone(plan, parent, {anchor: this.envelop})
     }
      //
     // Function: enable_resize copied from a chatgpt session
@@ -8993,19 +9369,19 @@ export class panel extends homozone {
         //
         //Run the user's after-review option, if any, e.g., to reset the
         //creator's ios after a new record is saved
-        const on_after_review:panel_option_interface['on_after_review']|undefined = (this.options as panel_options|undefined)?.on_after_review;
+        const on_after_review: panel_option_interface['on_after_review']|undefined = (this.options as panel_options|undefined)?.on_after_review;
         if (on_after_review) await on_after_review(this, cycle);
     }
     //
     //The io value, as text, of the given field of the record with the given
     //primary key, e.g., get_value(12, 'name') gives the name of node 12
-    get_value(id:number, fname:string):string{
+    get_value(id: number, fname: string): string {
         //
         //Get the row and column of the cell, given the panel's orientation
         const [row, col] = this.orientate([String(id), this.orientation], fname);
         //
         //Get the cell; it is an error if the panel has no such field
-        const cell:cell|undefined = this.cells_indexed?.[row]?.[col];
+        const cell: cell|undefined = this.cells_indexed?.[row]?.[col];
         if (!cell) throw new mutall_error(`No field named '${fname}' is found in the current panel`);
         //
         //Return the cell's io value as text
@@ -9046,11 +9422,11 @@ export  class ventity extends panel{
         // The column name used to derive the row index. This enables automatic
         // determination of a panel's fields, which is essential for supporting
         // the Metavisuo system, e.g., e.g., class_.class_
-        row_index:string,
+        row_index: string,
         //
         //The envelop of this panel is the  html  element that contains this
         //virtual entity
-        envelop:string|HTMLElement,
+        envelop: string|HTMLElement,
         //
         // This panel *has a* membership relationship with a page, meaning 
         // it is one of the sibling members defined under that page.
@@ -9074,7 +9450,7 @@ export  class ventity extends panel{
         
         //The clicked header cell is passed on, so that its column is selected
         //together with the panel
-        const myoptions = {onclick:(cell:cell): Promise<void>=> this.select_panel(cell)};
+        const myoptions = {onclick: (cell: cell): Promise<void>=> this.select_panel(cell)};
         //
         //Modify the default plan to make it relevant for an entity
         this.organizer.plan =  [
@@ -9102,7 +9478,7 @@ export  class ventity extends panel{
         //the current selections, as the rows already shown are. Why: the
         //organizer loads the page, but only this panel knows its filter, e.g.,
         //with Kisumu clinic ticked, patients 51-100 must turn green too
-        this.organizer.onmore = ():Promise<void> => this.highlight();
+        this.organizer.onmore = (): Promise<void> => this.highlight();
     }
     //
     //Select the current panel by adding the select_panel class to th... 
@@ -9112,24 +9488,24 @@ export  class ventity extends panel{
     //- patient not selected: clicking "birth" selects patient and birth
     //- patient selected, "sex" clicked: patient stays, the column becomes sex
     //- patient selected, the selected column clicked again: both deselected
-    async select_panel(cell?:cell):Promise<void>{
+    async select_panel(cell?: cell): Promise<void> {
         //
         // Find the currently selected panel
-        let selected:panel|undefined = this.parent.selection;
+        let selected: panel|undefined = this.parent.selection;
         //
         //The clicked column: its full name, e.g., patient.birth, and its place
         //in a table row, counting from 1 (the cell's index counts from 0)
-        const mark:string|undefined = cell ? String(cell.index[1]) : undefined;
-        const position:number|undefined = cell ? cell.td.cellIndex + 1 : undefined;
+        const mark: string|undefined = cell ? String(cell.index[1]) : undefined;
+        const position: number|undefined = cell ? cell.td.cellIndex + 1 : undefined;
         //
         //Is the clicked column the one already selected? Why ask: clicking a
         //selected panel's header normally changes the column, and only a
         //second click on the same column (or a click without a column)
         //deselects
-        const same_column:boolean = this.parent.selected_column?.mark===mark;
+        const same_column: boolean = this.parent.selected_column?.mark===mark;
         //
         // Selecting the selected panel again, on the same column, deselects it
-        if (selected===this && same_column){
+        if (selected===this && same_column) {
             this.envelop.classList.remove('selected_panel');
             this.parent.selection = undefined;
             this.parent.selected_column = undefined;
@@ -9147,7 +9523,7 @@ export  class ventity extends panel{
         this.envelop.classList.add('selected_panel') ;
         //
         //Select the clicked column, if any, and show it
-        this.parent.selected_column = (mark && position) ? {panel:this, mark, position} : undefined;
+        this.parent.selected_column = (mark && position) ? {panel: this, mark, position} : undefined;
         this.parent.show_selected_column();
     }
     
@@ -9157,7 +9533,7 @@ export  class ventity extends panel{
     add_drag_drop_functionality():void{
         //
         //Get the draggable element. Take a shortcut for now. Improve later
-        const draggable:HTMLElement = this.envelop;
+        const draggable: HTMLElement = this.envelop;
         //
         //When dragging starts, Save the virtual entity being dragged at the 
         // page level
@@ -9189,27 +9565,164 @@ export  class ventity extends panel{
     }
 
     //
-    //Restore the selection state of this panel after a refresh.
-    override restore_state():void{
+    //Restore the selection state of this panel after a refresh, e.g., the
+    //clicked visit shows selected again after a tick redraws the page. The
+    //selected record may be outside the window, e.g., after scrolling far
+    //down. Why it is then kept, not an error: it stays the panel's selection,
+    //and shows selected again when it is drawn
+    override restore_state(): void {
         //
-        //Get the selected cell
-        const cell:cell|undefined = this.selection;
-        //
-        //Continue only if the selection cell is set
+        //Get the selected cell; continue only if there is one
+        const cell: cell|undefined = this.selection;
         if (!cell) return;
         //
-        //Extrat the cell's row and column indexstrings
-        const [row, col]  = cell.index;
+        //Extract the cell's row and column index strings
+        const [row, col] = cell.index;
         //
-        //Get the panel's cell that matces this index
-        const cell2:cell|undefined = this.cells_indexed?.[row]?.[col];
-        //
-        //It is an error if the previous selection cannot be restored
-        if (!cell2) throw new mutall_error(`Unable to restore the previus selection`);
+        //Get the panel's cell that matches this index, if it is drawn
+        const cell2: cell|undefined = this.cells_indexed?.[row]?.[col];
+        if (!cell2) return;
         //
         //Select the cell
         cell2.select();
-        
+    }
+    //
+    //The primary keys of this panel's records in the order the panel shows
+    //them, each with whether it meets the given condition, if any, e.g.,
+    //[{key: '848', match: true}, ...]. Why the panel's own query, wrapped as
+    //for paging (see get_paginated_sql): positions then agree with the pages,
+    //so a record at position 612 is drawn when the window starts near it
+    async record_order(condition?: string): Promise<Array<{key: string, match: boolean}>> {
+        //
+        //The panel's query; without one there are no records to order
+        const driver: drivers.driver|undefined = this.driver;
+        if (!(driver instanceof drivers.sql_fuel) || !driver.sql) return [];
+        //
+        //The condition as a flag, if any, e.g.,
+        //  , (x.`user.name` like '%otieno%') as m
+        const flag: string = condition ? `, ${condition} as m` : '';
+        //
+        //The keys in the panel's order, with the flag, e.g.,
+        //  select x.`user.user` as k, (...) as m from (...) as x
+        const query: string = `select x.\`${this.row_index}\` as k${flag} from (${driver.sql}) as x`;
+        //
+        //Run it on the panel's database
+        const rows: Array<{k: unknown, m?: unknown}> = await this.exec_php(
+            'database', [this.get_dbase().name, false], 'get_sql_data', [query]
+        ) as unknown as Array<{k: unknown, m?: unknown}>;
+        //
+        //Return the keys, each flagged: a record matches if there was no
+        //condition, or if it meets it
+        return rows.map((row: {k: unknown, m?: unknown}): {key: string, match: boolean} => ({
+            key: String(row.k),
+            match: row.m === undefined || Number(row.m) === 1
+        }));
+    }
+    //
+    //Go to the given record: if it is not drawn, move the window to the page
+    //holding it, then scroll it into view. Returns its cell of the given
+    //column (or its first cell), or undefined if the panel does not list it,
+    //e.g., a record left out by a search. Why: Go to and the right-click
+    //Search can then reach any record, e.g., a user at position 612 moves the
+    //window to rows 551-700
+    async go_to(key: string, mark?: string): Promise<cell|undefined> {
+        //
+        //Hold the organizer's busy flag until the record is in view, unless it
+        //is held already. Why: the jump can leave a sentinel in view, e.g.,
+        //the top one, and its report would move the window again before the
+        //record is shown
+        const holds: boolean = !this.organizer.busy;
+        this.organizer.busy = true;
+        try {
+            //
+            //Draw the record, and show it
+            return await this.draw_record(key, mark);
+        }
+        finally {
+            //
+            //Release the flag, if this call took it...
+            if (holds) this.organizer.busy = false;
+            //
+            //...and look again at the sentinels, now that the record is in
+            //view, e.g., to load more rows into a short panel
+            if (holds) this.organizer.recheck();
+        }
+    }
+    //
+    //Draw the given record, moving the window to it if needed, and scroll it
+    //into view; the steps of go_to. Returns its cell of the given column, or
+    //its first cell, or undefined if the panel does not list it. Why a method
+    //of its own: go_to wraps these steps in the busy flag, e.g., for the user
+    //at position 612 the window moves to rows 551-700
+    async draw_record(key: string, mark?: string): Promise<cell|undefined> {
+        //
+        //Draw the record, if it is not drawn
+        if (!this.cells_indexed?.[key]) {
+            //
+            //The page size; without paging every record is drawn already
+            const size: number|undefined = this.options?.paginated?.size;
+            if (!size) return undefined;
+            //
+            //The records in the panel's order
+            const order: Array<{key: string, match: boolean}> = await this.record_order();
+            //
+            //The record's position among them; unlisted records are not found
+            const position: number = order.findIndex((record: {key: string, match: boolean}): boolean => record.key === key);
+            if (position < 0) return undefined;
+            //
+            //Move the window to the page holding it, a page earlier for
+            //context, e.g., position 612 gives a start of 550
+            const start: number = Math.max(0, (Math.floor(position / size) - 1) * size);
+            await this.organizer.slide(start);
+        }
+        //
+        //The record's cells, now drawn
+        const row: {[col: string]: cell}|undefined = this.cells_indexed?.[key];
+        if (!row) return undefined;
+        //
+        //Its cell of the given column, if any, e.g., user.name...
+        const in_column: cell|undefined = mark ? row[mark] : undefined;
+        //
+        //...otherwise its first cell
+        const found: cell|undefined = in_column ?? Object.values(row)[0];
+        //
+        //Show it
+        found?.td.scrollIntoView({block: 'center', inline: 'nearest'});
+        //
+        //Return it
+        return found;
+    }
+    //
+    //The key of the next record after the given one, in the panel's order,
+    //whose given column contains every word of the given text, wrapping round
+    //at the end, e.g., the next user whose name contains "otieno". Undefined
+    //if no record matches. Why: the toolbar's Go to button uses it to find a
+    //record among all the panel's records, not just the drawn ones
+    async find_next(mark: string, text: string, after?: string): Promise<string|undefined> {
+        //
+        //Only a plain column name may go into the sql, e.g., user.name
+        if (!/^[\w.]+$/.test(mark)) return undefined;
+        //
+        //Some words are needed, e.g., "otieno"
+        if (ventity.words(text).length === 0) return undefined;
+        //
+        //The records in order, flagged if they match
+        const order: Array<{key: string, match: boolean}> = await this.record_order(
+            ventity.words_condition(`x.\`${mark}\``, text)
+        );
+        //
+        //Where to start looking: just after the given record, or at the top
+        //if there is none, e.g., position 613 after the record at 612
+        const from: number = after === undefined
+            ? 0
+            : order.findIndex((record: {key: string, match: boolean}): boolean => record.key === after) + 1;
+        //
+        //The records from there to the end, then from the top. Why: so that
+        //pressing Go to again wraps round to the first match
+        const rest: Array<{key: string, match: boolean}> = [...order.slice(from), ...order.slice(0, from)];
+        //
+        //The first of them that matches, if any
+        return rest.find((record: {key: string, match: boolean}): boolean => record.match)?.key;
     }
     //
     //Show the context menu on the clicked cell
@@ -9283,6 +9796,11 @@ export  class ventity extends panel{
     //Override the homozone review method to show the organizing heterozone
     // instead
     override async review(cycle:cycle={type:'initial'}):Promise<void>{
+        //
+        //Start the window again from the first row. Why: this review is a new
+        //look at the panel, e.g., after a tick re-sorts the rows (related ones
+        //first) or a search changes them, so the old window means nothing
+        this.window = undefined;
         //
         //Get the conditions from the parent page; there should be node if
         // this is the first time we are reviewing as the children are not yet
@@ -9416,14 +9934,14 @@ with
         //
         //The order by the filters row index  is needed only if a filter
         //is available. Note the last comma added
-        const filter_order_by:string = !this.filter ? '': `myfilter.${rowindex} desc, `
+        const filter_order_by: string = !this.filter ? '': `myfilter.${rowindex} desc, `
         //
         //The search condition, if this panel is being searched, e.g.,
         //  where (review.`visit.complaint` like '%wheez%' or review.`visit` in ('848'))
-        const search_where:string = this.get_search_where(fields, rowindex);
+        const search_where: string = this.get_search_where(fields, rowindex);
         //
         //Compile the cte; the mal-indeting is intentional
-        const sql:string =
+        const sql: string =
 `select
     ${field_strs.join(`,\n\t\t`)}
 from
@@ -9446,20 +9964,20 @@ order by
     //Quote a value as an sql string, e.g., O'Brien becomes 'O''Brien'. Why:
     //search text is typed by users, so quotes and backslashes in it must not
     //break, or change, the sql
-    static quote(value:string):string{
+    static quote(value: string): string {
         return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
     }
     //
     //The words of a search text, e.g., "night  whe" gives ['night', 'whe']
-    static words(text:string):Array<string>{
+    static words(text: string): Array<string> {
         return text.split(/\s+/).filter(word=>word !== '');
     }
     //
     //A LIKE pattern for the given word, anywhere in a value or at its start,
     //with LIKE's own special characters taken literally, e.g., 50% gives
     //'%50\%%', which matches "50%" but not "500"
-    static like_pattern(word:string, where:'anywhere'|'start'):string{
-        const literal:string = word.replace(/[\\%_]/g, c=>'\\' + c);
+    static like_pattern(word: string, where: 'anywhere'|'start'): string {
+        const literal: string = word.replace(/[\\%_]/g, c=>'\\' + c);
         return where === 'anywhere' ? `%${literal}%` : `${literal}%`;
     }
     //
@@ -9468,8 +9986,8 @@ order by
     //  (review.`visit.complaint` like '%night%' and review.`visit.complaint` like '%whe%')
     //Why every word: a few words typed from anywhere in a long value, e.g., a
     //complaint, are enough to find it
-    static words_condition(column:string, text:string):string{
-        const likes:Array<string> = ventity.words(text)
+    static words_condition(column: string, text: string): string {
+        const likes: Array<string> = ventity.words(text)
             .map(word=>`${column} like ${ventity.quote(ventity.like_pattern(word, 'anywhere'))}`);
         return `(${likes.join(' and ')})`;
     }
@@ -9482,29 +10000,29 @@ order by
     //         or review.`visit` in ('848'))
     //Why the ticked and clicked records are kept: they are what the user has
     //picked, and a redraw that loses them fails (see restore_state)
-    get_search_where(fields:Array<sql_field_interface>, rowindex:string):string{
+    get_search_where(fields: Array<sql_field_interface>, rowindex: string): string {
         //
         //The panel's own search, if any, with some words
-        const search:{mark:string, text:string}|undefined =
-            (this.options as {search?:{mark:string, text:string}}|undefined)?.search;
+        const search: {mark: string, text: string}|undefined =
+            (this.options as {search?: {mark: string, text: string}}|undefined)?.search;
         if (!search || ventity.words(search.text).length === 0) return '';
         //
         //The review field of the searched column. Why look it up: only a real
         //column of this panel may go into the sql, e.g., visit.complaint
-        const field:sql_field_interface|undefined = fields.find(
+        const field: sql_field_interface|undefined = fields.find(
             f=>String(f.alias).replace(/`/g, '') === search.mark
         );
         if (!field) return '';
         //
         //The keys of the panel's ticked and clicked records
-        const selector:margins.selector|undefined = this.organizer.children?.by_position
-            .find((zone):zone is margins.selector => zone instanceof margins.selector);
-        const keys:Array<string> = [...(selector?.selections ?? [])]
+        const selector: margins.selector|undefined = this.organizer.children?.by_position
+            .find((zone): zone is margins.selector => zone instanceof margins.selector);
+        const keys: Array<string> = [...(selector?.selections ?? [])]
             .map(c=>String(c.index[c.parent.orientation]));
         if (this.selection) keys.push(String(this.selection.index[this.selection.parent.orientation]));
         //
         //Keep those records too, if any
-        const keep:string = keys.length
+        const keep: string = keys.length
             ? ` or review.${rowindex} in (${[...new Set(keys)].map(ventity.quote).join(', ')})`
             : '';
         //
@@ -9519,29 +10037,42 @@ order by
     //says which record a value belongs to, e.g., two visits with the same
     //complaint. Empty text suggests the first values. The search is done by
     //the database, so it covers all the records of the table
-    async suggest(mark:string, text:string, limit:number = 15):Promise<Array<{value:string, friend?:string}>>{
+    async suggest(mark: string, text: string, limit: number = 15): Promise<Array<{value: string, friend?: string}>> {
         //
         //The panel's review, which has every column under its mark, including
         //the computed friend
-        const review = new sql.review(this, {id:'review'});
+        const review = new sql.review(this, {id: 'review'});
         await review.init();
-        const fields:Array<sql_field_interface> = this.get_review_fields(review);
+        const fields: Array<sql_field_interface> = this.get_review_fields(review);
         //
         //The searched column's field, and the friend's; only a real column of
         //this panel may go into the sql
-        const alias_of = (name:string):string|undefined =>
+        const alias_of = (name: string): string|undefined =>
             fields.find(f=>String(f.alias).replace(/`/g, '') === name)?.alias;
-        const column:string|undefined = alias_of(mark);
+        const column: string|undefined = alias_of(mark);
         if (!column) return [];
-        const friend:string|undefined = mark.endsWith('_friend') ? undefined : alias_of(`${this.entity_name}_friend`);
+        const friend: string|undefined = mark.endsWith('_friend') ? undefined : alias_of(`${this.entity_name}_friend`);
         //
-        //The condition and the order: values starting with the first word first
-        const words:Array<string> = ventity.words(text);
-        const where:string = words.length ? `where ${ventity.words_condition(`review.${column}`, text)}` : `where review.${column} is not null and review.${column} <> ''`;
-        const first:string = words.length ? `(review.${column} like ${ventity.quote(ventity.like_pattern(words[0], 'start'))}) desc, ` : '';
+        //The words typed, if any, e.g., ['night', 'whe']
+        const words: Array<string> = ventity.words(text);
+        //
+        //Without words, any value that is not empty, e.g., the first dates of
+        //visits. Why compared as text (cast as char): a date or number
+        //compared with '' is an error in MySQL's strict mode ("Incorrect DATE
+        //value"), while as text the same test suits every column
+        const any_value: string = `where review.${column} is not null and cast(review.${column} as char) <> ''`;
+        //
+        //With words, the values that contain every one of them
+        const with_words: string = `where ${ventity.words_condition(`review.${column}`, text)}`;
+        //
+        //The condition to use
+        const where: string = words.length ? with_words : any_value;
+        //
+        //The order: with words, values starting with the first word come first
+        const first: string = words.length ? `(review.${column} like ${ventity.quote(ventity.like_pattern(words[0], 'start'))}) desc, ` : '';
         //
         //The query
-        const query:string = `
+        const query: string = `
 with
     ${review.cte}
 select
@@ -9552,14 +10083,14 @@ order by ${first}v${friend ? ', f' : ''}
 limit ${limit}`;
         //
         //Run it on the panel's database
-        const rows:Array<{v:unknown, f?:unknown}> = await this.exec_php_nonparam(
+        const rows: Array<{v: unknown, f?: unknown}> = await this.exec_php_nonparam(
             'database', 'get_sql_data', [query], [this.get_dbase().name, false]
         );
         //
         //Return the values, each with its record's friend
         return rows
             .filter(row=>row.v !== null && row.v !== undefined && row.v !== '')
-            .map(row=>({value:String(row.v), ...(row.f ? {friend:String(row.f)} : {})}));
+            .map(row=>({value: String(row.v), ...(row.f ? {friend: String(row.f)} : {})}));
     }
     //
     //Returns the order by caluse by using all the fields udef to formulate a
@@ -9703,7 +10234,7 @@ export class editor extends heterozone {
     }
     //
     //Returns the currently selected cell
-    get_selected_cell():cell|undefined{
+    get_selected_cell(): cell|undefined {
         return this.body.selection;
     }
     //
@@ -10294,47 +10825,47 @@ export namespace sql{
         //users through its patient and through its doctor; joined together, a
         //user had to be both the visit's patient and its doctor, so no user
         //was marked. With one from clause per path, both are marked
-        public froms?:Array<from>;
+        public froms?: Array<from>;
         //
         //The maximum number of from clauses (i.e., unioned selects) of a filter.
         //Why a limit: each condition multiplies the combinations, e.g., 3 ticks
         //with 3 tied paths each would make 27 selects
-        static max_froms:number = 16;
+        static max_froms: number = 16;
         //
         //Compile one from clause for every combination of the tied paths of the
         //networks of this filter's conditions, e.g., with one tick whose network
         //has the tied paths visit>patient>user and visit>doctor>user, two from
         //clauses: one joining patient, the other joining doctor
-        async update_from_clauses():Promise<Array<from>>{
+        async update_from_clauses(): Promise<Array<from>> {
             //
             //Start with a copy of this filter's (display) from clause
-            let variants:Array<from> = [await this.copy_from(this.from!)];
+            let variants: Array<from> = [await this.copy_from(this.from!)];
             //
             //Extend the variants with the paths of each condition in turn
-            for (const condition of this.conditions){
+            for (const condition of this.conditions) {
                 //
                 //The variants extended with this condition's paths
-                const next:Array<from> = [];
+                const next: Array<from> = [];
                 //
                 //Extend each variant
-                for (const variant of variants){
+                for (const variant of variants) {
                     //
                     //Find the paths that relate this variant to the condition
-                    const network:network = new interaction(variant, condition, this);
+                    const network: network = new interaction(variant, condition, this);
                     await network.init();
                     network.reverse_paths();
-                    const paths:Array<path> = network.paths ?? [];
+                    const paths: Array<path> = network.paths ?? [];
                     //
                     //Without paths, the variant stays as it is
-                    if (paths.length===0){
+                    if (paths.length===0) {
                         next.push(variant);
                         continue;
                     }
                     //
                     //One new variant per tied path, each from its own copy so
                     //that the paths do not mix
-                    for (const path of paths){
-                        const From:from = await this.copy_from(variant);
+                    for (const path of paths) {
+                        const From: from = await this.copy_from(variant);
                         for (const step of path) await From.add_step(step);
                         From.networks.push(network);
                         next.push(From);
@@ -10353,18 +10884,18 @@ export namespace sql{
         //adding a step may extend the conditions of an existing join in place,
         //so a shared join would carry one path's conditions into another path,
         //e.g., the patient path's condition into the doctor path's select
-        async copy_from(given:from):Promise<from>{
+        async copy_from(given: from): Promise<from> {
             //
             //Copy each join, with its own list of conditions
-            const joins:Array<join> = [];
-            for (const j of given.joins!){
-                const J:join = new join(j.base, [...j.condition_foreigns!], this);
+            const joins: Array<join> = [];
+            for (const j of given.joins!) {
+                const J: join = new join(j.base, [...j.condition_foreigns!], this);
                 await J.init();
                 joins.push(J);
             }
             //
             //Make a from clause of the copies
-            const copy:from = new from(joins, this);
+            const copy: from = new from(joins, this);
             await copy.init();
             return copy;
         }
@@ -10373,16 +10904,16 @@ export namespace sql{
         //e.g., select ... from visit ... patient ... union select ... from
         //visit ... doctor .... Why union (not union all): a row linked by two
         //paths should appear once
-        override toString():string{
+        override toString(): string {
             //
             //With one from clause, the filter is an ordinary select
             if (!this.froms || this.froms.length < 2) return super.toString();
             //
             //Otherwise compile the select of each from clause, by making it
             //this filter's from clause in turn, then restore the original
-            const original:from|undefined = this.from;
-            const selects:Array<string> = [];
-            for (const f of this.froms){
+            const original: from|undefined = this.from;
+            const selects: Array<string> = [];
+            for (const f of this.froms) {
                 this.from = f;
                 selects.push(super.toString());
             }
@@ -10615,7 +11146,7 @@ export namespace sql{
         }
         //
         //Redefine the search to search the network option interface
-        search_option<x extends keyof sql_options>(key:x):sql_options[x]|undefined{
+        search_option<x extends keyof sql_options>(key: x): sql_options[x]|undefined {
             //
             return <sql_options[x]> super.search_option(<keyof view_options>key);
         }
@@ -10656,7 +11187,7 @@ export namespace sql{
             if (this.entity_is_excluded(from)) return;
             //
             //Get the terminal conditin
-            const is_terminal:boolean = this.is_terminal(from, original_path);
+            const is_terminal: boolean = this.is_terminal(from, original_path);
             //
             // If the entity meets the terminal condition, yield the current path
             // and dont continue thhis path.
@@ -10771,7 +11302,7 @@ export namespace sql{
         //Every network should have a way of defining when its paths come to 
         //an end.
         //(The path that led to the entity is given for networks that need it)
-        abstract is_terminal(entity:entity, path?:Array<step>): boolean;
+        abstract is_terminal(entity: entity, path?: Array<step>): boolean;
         //
         //A network is specialised by ignoring certain links. In general, optional 
         // links not used for identification are ignored are excluded from a network
@@ -10883,7 +11414,7 @@ export namespace sql{
         //
         // Interaction filters must be able to traverse nullable relationships.
         // A nullable foreign key is still a valid join path for a selected row.
-        override exclude_link(link:step): boolean{
+        override exclude_link(link: step): boolean {
             return link.foreign.is_hierarchical();
         }
         
@@ -10935,7 +11466,7 @@ export namespace sql{
         
         //
         //An interaction network is terminated when we hit the target
-        is_terminal(entity:entity, path:Array<step>=[]):boolean{
+        is_terminal(entity: entity, path: Array<step>=[]): boolean {
             //
             //Rule I2': a path ends at the panel's own entity, or at one of the
             //other bases of the panel's from clause -- its identification
@@ -10949,8 +11480,8 @@ export namespace sql{
             //doctor's user account, which can not happen, since a doctor is not
             //a patient -- so the path must continue to the panel's own entity
             //(doctor < visit > patient: the doctor's patients)
-            const target:entity|undefined = this.get_nearest_ventity(this)?.row_index_col.entity;
-            if (target){
+            const target: entity|undefined = this.get_nearest_ventity(this)?.row_index_col.entity;
+            if (target) {
                 //
                 //The panel's own entity always ends a path
                 if (entity===target) return true;
@@ -10960,7 +11491,7 @@ export namespace sql{
                 //
                 //An ancestor in the from clause ends a path only if reached
                 //going down, or if the path starts there
-                const last:step|undefined = path[path.length-1];
+                const last: step|undefined = path[path.length-1];
                 return last===undefined || last.dir==='pointer';
             }
             //
@@ -10977,7 +11508,7 @@ export namespace sql{
 
          //
         //Select the best paths from the given lists
-        select_best_paths(given:Array<path>):Array<path>{
+        select_best_paths(given: Array<path>): Array<path> {
             //
             //0. Discard paths that merely meet at a shared parent, when there are
             //others. A path that goes up to a referenced row and back down to
@@ -10990,7 +11521,7 @@ export namespace sql{
             //display, e.g., user (for the patient's name); a path that ends by
             //going up into such an entity turns there too, since the panel's
             //entity is joined below it
-            const paths:Array<path> = this.drop_shared_parent_paths(given);
+            const paths: Array<path> = this.drop_shared_parent_paths(given);
             //
             //Apply length, relevance, population tests to each path
             const tests:Array<[path, scores]> = paths.map(path=>this.test_path(path, paths));
@@ -11021,7 +11552,7 @@ export namespace sql{
             const choices:Array<[path, number]> = results.filter(([path, mark])=>mark===min);
             //
             //The best paths so far
-            const bests:Array<path> = choices.map(([path, _])=>path);
+            const bests: Array<path> = choices.map(([path, _])=>path);
             //
             //All the chosen paths are joined together (inner joins), so a row is
             //related only if it is linked by every one of them. When paths tie,
@@ -11034,10 +11565,10 @@ export namespace sql{
             //
             //The number of optional links in a path, e.g., 1 for
             //clinic < invoice > patient, since invoice.clinic is nullable
-            const optional = (p:path):number => p.filter(s=>s.foreign.is_nullable==='YES').length;
+            const optional = (p: path): number => p.filter(s=>s.foreign.is_nullable==='YES').length;
             //
             //The fewest optional links of any path
-            const fewest:number = Math.min(...bests.map(optional));
+            const fewest: number = Math.min(...bests.map(optional));
             //
             //Return the choices as the best paths
             return bests.filter(p=>optional(p)===fewest);
@@ -11053,7 +11584,7 @@ export namespace sql{
         //is the dependency level of its entity (clinic 0, user 1, patient 2,
         //visit 4, ...); a path is as specific as its shallowest turn, and a
         //path without turns, e.g., doctor < visit > patient, is the most specific
-        drop_shared_parent_paths(paths:Array<path>):Array<path>{
+        drop_shared_parent_paths(paths: Array<path>): Array<path> {
             //
             //Nothing to choose between
             if (paths.length < 2) return paths;
@@ -11063,10 +11594,10 @@ export namespace sql{
             //medicine > clinic < user < patient < visit < finding the turn is at
             //clinic (level 0), while medicine < dose > prescription > visit <
             //finding turns at visit (level 4), so the second path is preferred
-            const specificity = (p:path):number => {
+            const specificity = (p: path): number => {
                 //
                 //The levels of the path's turns
-                const levels:Array<number> = p
+                const levels: Array<number> = p
                     .filter((s, i)=>s.dir==='hasa' && p[i+1]?.dir==='pointer')
                     .map(s=>this.dependency_level(s.away));
                 //
@@ -11075,22 +11606,22 @@ export namespace sql{
             };
             //
             //Keep the most specific paths
-            const best:number = Math.max(...paths.map(specificity));
+            const best: number = Math.max(...paths.map(specificity));
             return paths.filter(p=>specificity(p)===best);
         }
         //
         //The dependency levels already worked out, by entity
-        private levels:Map<entity, number> = new Map();
+        private levels: Map<entity, number> = new Map();
         //
         //The dependency level of an entity: 0 if it has no foreign keys (to other
         //entities); otherwise one more than the highest level of the entities
         //it references, e.g., clinic 0, user 1, patient 2, appointment 3,
         //visit 4. Why levels: they measure how specific a record is -- a visit
         //is one event, a clinic the whole context. Cycles are ignored
-        dependency_level(e:entity, visiting:Set<entity> = new Set()):number{
+        dependency_level(e: entity, visiting: Set<entity> = new Set()): number {
             //
             //Use the level already worked out, if any
-            const known:number|undefined = this.levels.get(e);
+            const known: number|undefined = this.levels.get(e);
             if (known!==undefined) return known;
             //
             //An entity being visited closes a cycle; ignore that link
@@ -11098,15 +11629,15 @@ export namespace sql{
             visiting.add(e);
             //
             //One more than the highest level of the referenced entities
-            let level:number = 0;
-            for (const col of Object.values(e.columns)){
+            let level: number = 0;
+            for (const col of Object.values(e.columns)) {
                 //
                 //Only foreign keys to other entities count
                 if (!(col instanceof foreign) || col.is_hierarchical()) continue;
                 //
                 //Get the referenced entity; skip a reference that can not be
                 //resolved, e.g., to a database that is not open
-                let ref:entity;
+                let ref: entity;
                 try {
                     ref = col.get_ref_entity();
                 }
