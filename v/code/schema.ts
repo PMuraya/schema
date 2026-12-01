@@ -2395,6 +2395,14 @@ export class dialog extends portal{
     constructor(id:string, parent: view | undefined, options?: pop_options){
         super(parent, options);
         //
+        //Remove the earlier, closed dialogs of the same id, e.g., the tree's
+        // "menu" from its last use. Why: a new dialog is made each time, e.g.,
+        // each time a node's menu is opened, so closed ones piled up in the
+        // page, all with the same id. An open one is left alone
+        for (const old of Array.from(this.document.querySelectorAll<HTMLDialogElement>(`dialog[id="${id}"]`))) {
+            if (!old.open) old.remove();
+        }
+        //
         //Set the native dialog element
         this.hook = this.create_element('dialog', this.document.body, {id});
     }
