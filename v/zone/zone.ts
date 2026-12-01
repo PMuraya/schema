@@ -10718,8 +10718,34 @@ export namespace sql{
             //Add the review fields.
             this.fields!.push(...this.collect_fields());
             //
-            //Sort the fields by order of original position in the database
-            this.fields = this.fields!.sort((a,b)=>a.ordinal_position-b.ordinal_position);
+            //Sort the fields: the friend first, then the entity's identifying
+            //columns in the order of its identification index, then the others
+            //in the order of the table (see field_rank)
+            this.fields = this.fields!.sort(
+                (a: sql_field_interface, b: sql_field_interface): number => this.field_rank(a) - this.field_rank(b)
+            );
+        }
+        //
+        //The rank of a field in the review's order, lowest first: the friend
+        //(position 0) is 0; an identifying column of the entity ranks 1 + its
+        //place in the identification index; any other column ranks 1000 + its
+        //position in the table. Why: a user filling in a new record meets what
+        //identifies it first, e.g., an invoice's customer before its total
+        field_rank(field: sql_field_interface): number {
+            //
+            //The friend, and anything else not in the table, comes first
+            if (field.ordinal_position === 0) return 0;
+            //
+            //The entity's identifying columns, in index order, e.g., medicine's
+            //name, strength and form
+            const ids: Array<column> = this.entity.ids ?? [];
+            const place: number = field instanceof column && field.entity === this.entity
+                ? ids.findIndex((id: column): boolean => id.name === field.name)
+                : -1;
+            if (place >= 0) return 1 + place;
+            //
+            //The other columns, in the order of the table
+            return 1000 + field.ordinal_position;
         }
         ///
         //Yield the identifier attributes from all the base entities.
