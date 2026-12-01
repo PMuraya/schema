@@ -92,6 +92,81 @@ body{
   Remove the automatically added dialog margins so we can place it where we want*/
   margin:0px;
 }
+/*
+The Update/Insert editor is a stacked form: each field's label above it, the
+fields as wide as the dialog, e.g., "name" over the name box, then
+"description" over an 8-line description box. Why: as a one-row table, each
+field was only as wide as its column's label, e.g., a 35px name box
+(zone.css gives a cell's input "width: 0; min-width: 100%")*/
+#editor{
+  width:min(36em, calc(100vw - 16px));
+  box-sizing:border-box;
+}
+/*
+The editor's table becomes a one-column grid of its cells: the table body and
+rows step aside (display: contents), so the cells of the label row and of the
+field row share the grid*/
+#editor table.zone{
+  display:grid;
+  grid-template-columns:100%;
+  width:100%;
+}
+#editor table.zone > tbody,
+#editor table.zone > tbody > tr{
+  display:contents;
+}
+#editor table.zone > tbody > tr > td:not([hidden]){
+  display:block;
+  border:none;
+  background:none;
+}
+/*
+Each label sits just above its field: the k-th cell of the label row comes at
+position 2k, and the k-th cell of the field row at 2k+1, e.g., "name" (2, 4)
+then the name box (2, 5)*/
+#editor table.zone > tbody > tr:first-child > td:nth-child(1){order:2}
+#editor table.zone > tbody > tr:first-child > td:nth-child(2){order:4}
+#editor table.zone > tbody > tr:first-child > td:nth-child(3){order:6}
+#editor table.zone > tbody > tr:first-child > td:nth-child(4){order:8}
+#editor table.zone > tbody > tr:first-child > td:nth-child(5){order:10}
+#editor table.zone > tbody > tr:first-child > td:nth-child(6){order:12}
+#editor table.zone > tbody > tr:first-child > td:nth-child(7){order:14}
+#editor table.zone > tbody > tr:first-child > td:nth-child(8){order:16}
+#editor table.zone > tbody > tr:nth-child(2) > td:nth-child(1){order:3}
+#editor table.zone > tbody > tr:nth-child(2) > td:nth-child(2){order:5}
+#editor table.zone > tbody > tr:nth-child(2) > td:nth-child(3){order:7}
+#editor table.zone > tbody > tr:nth-child(2) > td:nth-child(4){order:9}
+#editor table.zone > tbody > tr:nth-child(2) > td:nth-child(5){order:11}
+#editor table.zone > tbody > tr:nth-child(2) > td:nth-child(6){order:13}
+#editor table.zone > tbody > tr:nth-child(2) > td:nth-child(7){order:15}
+#editor table.zone > tbody > tr:nth-child(2) > td:nth-child(8){order:17}
+/*
+The labels are plain bold text, a little apart from the field above*/
+#editor table.zone > tbody > tr:first-child > td:not([hidden]){
+  font-weight:bold;
+  padding:8px 0 2px 0;
+}
+/*
+The margins (the first and last cell of each row, holding the record's radio
+buttons) are not shown; they stay in the page, so the record they identify is
+kept*/
+#editor table.zone > tbody > tr > td:first-child,
+#editor table.zone > tbody > tr > td:last-child{
+  display:none;
+}
+/*
+The fields take the dialog's width, at 16px so that phones do not zoom in on
+them; the description is 8 lines tall from the start, not only when clicked*/
+#editor td input:not([type="checkbox"]):not([type="radio"]),
+#editor td textarea{
+  width:100%;
+  font-size:16px;
+  box-sizing:border-box;
+}
+#editor td textarea,
+#editor td textarea:focus{
+  height:12em;
+}
 
 /* The id of every node is present but hidden, unless the tree shows ids */
 summary .id {
