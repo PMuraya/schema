@@ -116,6 +116,11 @@ export class editor extends quiz<position, Array<child>> {
         //Paint the editor panel. In insert mode, the after-review option sets the
         // creator's parent, sorter and modified date, here and after every save
         await this.panel.review();
+        //
+        //Open the editor next to the node being edited, now that it has its size,
+        // e.g., under "mytest" when updating it, or under the parent when
+        // inserting its children
+        tree.place_near(this.portal.anchor!, this.operation.ref);
     }
 }
 //
@@ -226,6 +231,100 @@ export abstract class tree  extends view {
         //
         // Create root nodes
         this.root.children = await this.root.get_children();
+    }
+    //
+    //Rebuild this tree from the database, keeping the open nodes open and the
+    // selected node selected, e.g., after the tracker's Mark as Visited, so that
+    // the new-item counts are recalculated without losing the user's place.
+    // (Refreshing a node, by contrast, opens only that node's ancestors)
+    async reload(): Promise<void> {
+        //
+        //Remember how the tree is set up for building, so that it can be
+        // restored afterwards, e.g., for a later Refresh Node
+        const open_before: Array<basic_value>|undefined = this.open_children;
+        const selection_before: basic_value|undefined = this.init_selection;
+        //
+        //Ask the rebuilding to open the nodes that are open now, e.g., [786, 790],
+        // and to select the node that is selected now, if any
+        this.open_children = tree.open_ids(this.root);
+        this.init_selection = this.node?.id;
+        //
+        //Rebuild the tree, restoring the set-up whatever happens
+        try {
+            await this.review();
+        }
+        finally {
+            this.open_children = open_before;
+            this.init_selection = selection_before;
+        }
+    }
+    //
+    //Place a popup (the editor or the menu) next to the given node: just below
+    // the node's row, or just above it when there is no room below, with its
+    // left edge at the node's name, e.g., under "mytest". It is kept within the
+    // window, at least 8px from its edges. Why: the popups otherwise opened at
+    // the top left corner of the page, away from the node being worked on
+    static place_near(popup: HTMLElement, node: child): void {
+        //
+        //The gap between the popup and the row, and the least distance from the
+        // window's edges, in pixels
+        const gap: number = 4;
+        const edge: number = 8;
+        //
+        //Where the node's row and name are in the window
+        const row: DOMRect = node.summary.getBoundingClientRect();
+        const name: DOMRect = node.text_span.getBoundingClientRect();
+        //
+        //Find where the popup lands at left and top 0, and its size. Why: its
+        // left and top are measured from its positioned parent, wherever that
+        // is, e.g., the body, so a place in the window is converted through this
+        // origin
+        popup.style.left = '0px';
+        popup.style.top = '0px';
+        const origin: DOMRect = popup.getBoundingClientRect();
+        //
+        //The window's width and height, without a scroll bar
+        const view_width: number = popup.ownerDocument.documentElement.clientWidth;
+        const view_height: number = popup.ownerDocument.documentElement.clientHeight;
+        //
+        //Below the row, or above it if it does not fit below but does above
+        let top: number = row.bottom + gap;
+        const above: number = row.top - gap - origin.height;
+        if (top + origin.height > view_height - edge && above >= edge) top = above;
+        //
+        //Keep it within the window, as far as it fits, e.g., a popup taller than
+        // the window starts at its top
+        top = Math.max(edge, Math.min(top, view_height - edge - origin.height));
+        //
+        //Start at the node's name, moved left if it would run off the right side
+        const left: number = Math.max(edge, Math.min(name.left, view_width - edge - origin.width));
+        //
+        //Move the popup there, through the origin
+        popup.style.left = `${left - origin.left}px`;
+        popup.style.top = `${top - origin.top}px`;
+    }
+    //
+    //The ids of the open nodes below the given node, at any depth, e.g., [786,
+    // 790] when Joe (786) and his "Tracker of Our Assignments" (790) are open. A
+    // node counts only if its children were loaded (i.e., it is visited) and it
+    // is expanded; the children of a closed node are skipped, as they will not
+    // be shown
+    static open_ids(node: node): Array<basic_value> {
+        //
+        //The ids collected so far
+        const ids: Array<basic_value> = [];
+        //
+        //Take each open child, then the open nodes below it
+        for (const child of node.children ?? []) {
+            //
+            //Skip a closed child, and so all below it
+            if (!child.details.open) continue;
+            //
+            //Take the child and the open nodes below it
+            ids.push(child.id);
+            ids.push(...tree.open_ids(child));
+        }
+        return ids;
     }
     //
     // Abstract method to get root values
@@ -1965,6 +2064,11 @@ export abstract class reparent extends crud {
         //Abort the process if not ok
         if (result!=='ok') throw new mutall_error(result);
         //
+        //Let the tree follow up on the node just written, as the update and
+        // insert operations do, e.g., the assignment tree records a visit to the
+        // moved node, so that moving it is news to the others but not to its mover
+        await tree.on_after_upsert([this.ref]);
+        //
         //Let the tree follow up on any writing
         await tree.on_after_write();
         //
@@ -2156,5 +2260,12 @@ export class menu extends selector<position, operation, 'single'>{
         //
         //Initialize the general selector
         super(portal, choices, 'single', 'Select_Node_Operation', node);
+    }
+    //
+    //Paint the menu, then open it next to its node, e.g., under "mytest" when
+    // its menu button is clicked
+    override async paint(): Promise<void> {
+        await super.paint();
+        tree.place_near(this.portal.anchor!, this.node);
     }
 }
