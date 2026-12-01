@@ -204,12 +204,18 @@ td textarea {
 td textarea:focus {
     height: 10em;
 }
-/* ...and stay expanded while the pointer is over their row and the focus is
-   still in it. Why: pressing the row's save button takes the focus from the
-   textarea; if it then shrank at once, the row would move under the pointer
-   and the click would miss the button, e.g., after typing a visit's complaint */
-tr:hover:focus-within td textarea {
-    height: 10em;
+/* A textarea shrinks back a moment after it loses the focus, but grows at once
+   when it gets it. Why: pressing the row's save button takes the focus from
+   the textarea; if it shrank at once, the row would move under the pointer
+   and the click would miss the button, e.g., after typing a visit's complaint.
+   (A rule that kept textareas expanded while their row had the focus was
+   removed: it also fired when the save button took the focus, which moved
+   the button away so that the click missed it) */
+td textarea {
+    transition: height 0s 0.6s;
+}
+td textarea:focus {
+    transition-delay: 0s;
 }
 
 /* The friend column (the row's readable identity) is always the second cell of
