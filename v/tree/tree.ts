@@ -1712,11 +1712,16 @@ export class update extends upsert {
         if (!(updater instanceof margins.updater)) throw new mutall_error('Updater expected');
         //
         //Get the relative position of the current selection in the direction of
-        // the panel's orientation
-        const r1:number|undefined = panel.selection?.relative[panel.orientation];
+        // the panel's orientation. Without a selection, but with typed input, use
+        // the editor's only record, at row 0. Why: the edited cell is selected a
+        // moment after it is left, so clicking Ok straight after typing, e.g., a
+        // new name, found no selection and closed the editor without saving
+        const typed: boolean = panel.organizer.input_has_changed === true;
+        const r1: number|undefined = panel.selection?.relative[panel.orientation] ?? (typed ? 0 : undefined);
         //
-        //If there is no selection, then nothing was edited; r1 is undefined. When
-        //this is the case, discontinue, and flag that editing is finished
+        //If there is no selection and nothing was typed, then nothing was
+        //edited; r1 is undefined. When this is the case, discontinue, and flag
+        //that editing is finished
         if (r1===undefined) return true;
         //
         //Compile the coordnates of the first updater cell on the same row as the current panel selection
