@@ -6861,6 +6861,12 @@ export class cell extends grid{
         //
         //Update the underlying homozone's selection to this cell
         this.parent.selection = this;
+        //
+        //A newly selected record, e.g., a patient, may make the identifiers of
+        //another panel's new record known: check the touched new-record rows
+        //soon. Why here: the selection is only now settled, a moment after
+        //the click that made it
+        this.get_nearest_ventity(this)?.parent.schedule_new_record_check();
          //
         // Scroll the containing <td> into view
         this.td.scrollIntoView({ block: 'center' });
@@ -7315,6 +7321,81 @@ export class record extends tabulator{
         return clean;
     }
 
+    //
+    //The primary key of an existing record with the same identifiers as this
+    //new record, if any, e.g., '848' for a new visit of patient 1014 on
+    //2026-11-30 when that visit is already recorded. Why: the questionnaire
+    //would otherwise overwrite the existing record's other values silently,
+    //e.g., today's complaint. Undefined if there is none, or if any
+    //identifier is not known yet, in which case the questionnaire decides
+    async find_existing(labels: Array<qlabel>): Promise<string|undefined> {
+        //
+        //The panel of the new record, and its entity, e.g., visit
+        const panel: ventity|undefined = this.ref.search_panel(this.ref);
+        if (!panel) return undefined;
+        const dbase: database = this.get_dbase();
+        const entity: entity|undefined = dbase.entities[panel.entity_name];
+        if (!entity) return undefined;
+        //
+        //Its identifiers, in index order, e.g., patient and date
+        const ids: Array<column> = entity.ids ?? [];
+        if (ids.length === 0) return undefined;
+        //
+        //The values that will be written
+        const seeds: Array<seed> = this.harvest_seeds();
+        //
+        //One condition per identifier, e.g., `patient` = '1014'
+        const conditions: Array<string> = [];
+        for (const col of ids) {
+            //
+            //Its value; without one there is no check
+            const value: string|undefined = this.identifier_value(col, entity, seeds, labels);
+            if (value === undefined) return undefined;
+            //
+            //The condition
+            conditions.push(`\`${col.name}\` = ${ventity.quote(value)}`);
+        }
+        //
+        //Look for such a record, e.g.,
+        //  select `visit` as k from `visit` where `patient` = '1014' and `date` = '2026-11-30' limit 1
+        const query: string = `select \`${entity.name}\` as k from \`${entity.name}\` where ${conditions.join(' and ')} limit 1`;
+        const rows: Array<{k: unknown}> = await this.exec_php(
+            'database', [dbase.name, false], 'get_sql_data', [query]
+        ) as unknown as Array<{k: unknown}>;
+        //
+        //Its primary key, if found
+        return rows.length > 0 ? String(rows[0].k) : undefined;
+    }
+    //
+    //The value an identifier of this new record will have, if known, e.g.,
+    //'2026-11-30' for visit.date, or '1014' for visit.patient. Why the
+    //several sources of a foreign key: the referenced record may be given in
+    //the new row, clicked in its panel, or found by resolve_structurals (a
+    //single tick, the only record shown, a related selection)
+    identifier_value(col: column, entity: entity, seeds: Array<seed>, labels: Array<qlabel>): string|undefined {
+        //
+        //An attribute: the value typed (or defaulted) in the new row
+        if (!(col instanceof foreign)) return record.seed_value(seeds, entity.name, col.name);
+        //
+        //A foreign key given in the new row itself
+        const given: string|undefined = record.seed_value(seeds, entity.name, col.name);
+        if (given !== undefined) return given;
+        //
+        //The referenced table, e.g., patient. Why stop if the entity refers
+        //to it twice: the clicked record could then be either reference
+        const ref: string = col.ref.ename;
+        const links: number = Object.values(entity.columns)
+            .filter((c: column): boolean => c instanceof foreign && c.ref.ename === ref).length;
+        if (links !== 1) return undefined;
+        //
+        //A record clicked in the referenced panel
+        const clicked: string|undefined = record.seed_value(seeds, ref, ref);
+        if (clicked !== undefined) return clicked;
+        //
+        //A record found by resolve_structurals, e.g., the only one ticked
+        const found: qlabel|undefined = labels.find((label: qlabel): boolean => label[1] === ref && label[2] === ref);
+        return found ? String(found[0]) : undefined;
+    }
     //
     //Check that the structural data of this new record -- its identifiers and
     //mandatory columns -- is known, unambiguously, before it is saved. Why:
@@ -7837,6 +7918,43 @@ export class page extends view{
     //tick until the page is reviewed with it as a condition, which brings the
     //record to the top. The scenario then ticks the cells and empties this
     public restored_ticks: Map<string, Array<string>> = new Map();
+    //
+    //The timer of the pending check for existing records (see
+    //schedule_new_record_check)
+    public check_timer?: number;
+    //
+    //Check the touched new-record rows of this page for records that exist
+    //already, a moment after the last trigger, e.g., after the user stops
+    //typing or clicks a patient. Why delayed: typing would otherwise start a
+    //check per key, and a click's selection needs a moment to settle
+    schedule_new_record_check(): void {
+        window.clearTimeout(this.check_timer);
+        this.check_timer = window.setTimeout((): void => {
+            this.check_new_records();
+        }, 500);
+    }
+    //
+    //Check every touched new-record row of this page for a record that exists
+    //already (see margins.creator.check_existing), e.g., the visit row after
+    //its date is typed and a patient is clicked
+    async check_new_records(): Promise<void> {
+        for (const panel of this.panels) {
+            //
+            //The panel's new-record row, if any
+            const creator: margins.creator|undefined = panel.organizer.children?.by_position
+                .find((zone: homozone): zone is margins.creator => zone instanceof margins.creator);
+            //
+            //Check it, if touched; a failure is only logged, so that the user
+            //is not interrupted while entering a record
+            if (!creator?.touched) continue;
+            try {
+                await creator.check_existing();
+            }
+            catch (err) {
+                console.log('Check for an existing record failed', err);
+            }
+        }
+    }
     //
     //Show which column is selected by tinting all its cells. Why a style rule
     //rather than a class on each cell: rows drawn later -- after a tick, or
@@ -8662,6 +8780,87 @@ export namespace margins {
             cell.io!.value = this.get_default_value(cell);
         }
         //
+        //Whether the user has typed in, or changed, this new-record row since
+        //it was last cleared or saved. Why: only a touched row is checked for
+        //an existing record (see check_existing); e.g., merely clicking a
+        //patient must not make an untouched visit row jump to today's visit
+        public touched: boolean = false;
+        //
+        //Whether a check for an existing record is running. Why: a check
+        //waits for the database, and another must not start meanwhile
+        public checking: boolean = false;
+        //
+        //Clear this row of its typed values, giving each cell its default value
+        //again, as when the row is drawn, e.g., an empty complaint and today's
+        //date for a new visit. Why: after a new record is refused, or found to
+        //exist already, the row starts afresh, untouched
+        clear(): void {
+            for (const row of Object.values(this.cells_indexed ?? {})) {
+                for (const c of Object.values(row)) {
+                    //
+                    //Give the cell its default value, if it has an input
+                    if (c.io) c.io.value = this.get_default_value(c);
+                }
+            }
+            //
+            //The row is untouched again
+            this.touched = false;
+        }
+        //
+        //If the identifiers of the record being entered in this row are known
+        //and such a record exists already, select it and bring it into view,
+        //clear the row and say so, e.g., "This visit already exists:
+        //2026-11-02/Alice Njeri -- it is now selected". Why while entering:
+        //the user need not enter the rest of a record that exists. Only a
+        //touched row is checked, one check at a time
+        async check_existing(): Promise<void> {
+            //
+            //Only a touched row, and one check at a time
+            if (!this.touched || this.checking) return;
+            this.checking = true;
+            try {
+                //
+                //The panel of this row, and its save (updater) margin
+                const panel: ventity|undefined = this.get_nearest_ventity(this);
+                if (!panel) return;
+                const updater: margins.updater|undefined = panel.organizer.children?.by_position
+                    .find((zone: homozone): zone is margins.updater => zone instanceof margins.updater);
+                if (!updater) return;
+                //
+                //A record of this row, built from its save cell, as a save does
+                const ref: cell|undefined = Object.values(Object.values(updater.cells_indexed ?? {})[0] ?? {})[0];
+                if (!ref) return;
+                const myrecord: record = new record(ref, updater.orientation, updater, {});
+                //
+                //The foreign keys found so far (its problems do not matter
+                //here: the record is not being saved), and an existing record
+                //with the same identifiers, if any
+                const {labels} = await myrecord.resolve_structurals();
+                const key: string|undefined = await myrecord.find_existing(labels);
+                if (key === undefined) return;
+                //
+                //Go to the existing record, and select it unless it is selected
+                const found: cell|undefined = await panel.go_to(key);
+                if (found && !found.is_selected) found.select();
+                //
+                //Clear this row, which is untouched again
+                this.clear();
+                //
+                //Say so, naming the record by its friend if it is shown, e.g.,
+                //2026-11-02/Alice Njeri
+                const ename: string = panel.entity_name;
+                const friend: string = panel.cells_indexed?.[key]?.[`${ename}_friend`]?.td.textContent?.trim() || `${ename} ${key}`;
+                panel.notify(found
+                    ? `This ${ename} already exists: ${friend} -- it is now selected`
+                    : `This ${ename} already exists, but it is hidden by a search or filter`);
+            }
+            finally {
+                //
+                //Allow the next check
+                this.checking = false;
+            }
+        }
+        //
         //Get the default value of a cell from either the user options or from the
         //underlying database
         get_default_value(cell:cell):basic_value{
@@ -8968,11 +9167,6 @@ export namespace margins {
         //Write the given record to the database
         async write_record(cell:cell, myrecord:record):Promise<void>{
             //
-            //Alert the user if the record already exist, as the creator 
-            // panel is designed for new records (not modifying existing 
-            //ones)
-            //if (myrecord.exists()) throw new mutall_error(`Sorrry, this record already exist`) 
-            //
             //Refuse to save a new record whose structural data -- identifiers
             //and mandatory columns -- is missing or ambiguous, and tell the
             //user what to do, e.g., "doctor: click (or tick) a doctor in the
@@ -8993,6 +9187,15 @@ export namespace margins {
                 return;
             }
             //
+            //Refuse a new record that already exists, i.e., one with the same
+            //identifiers, e.g., a visit of the same patient on the same date:
+            //go to the existing one instead (see refuse_existing)
+            const existing: string|undefined = await myrecord.find_existing(labels);
+            if (existing !== undefined) {
+                await this.refuse_existing(cell, myrecord, existing);
+                return;
+            }
+            //
             // Write the record to the databanase, with any foreign keys found
             const ok: boolean = await myrecord.write(labels);
             //
@@ -9008,9 +9211,57 @@ export namespace margins {
             // inserted record 
             if (ok && refresh) await this.refresh_panel(myrecord);
             //
+            //A saved row is untouched again. Why: the row now holds defaults,
+            //and the check must not find the record just saved
+            if (ok) {
+                const creator: margins.creator|undefined = this.get_nearest_ventity(this)?.organizer.children?.by_position
+                    .find((zone: homozone): zone is margins.creator => zone instanceof margins.creator);
+                if (creator) creator.touched = false;
+            }
+            //
             //Close the record so that it is not left hanging. Unfreeze
             //the page as you do so
             myrecord.close();
+        }
+        //
+        //Refuse a new record that already exists: go to the existing one,
+        //select it, clear the new row and say so, e.g., "The new visit
+        //already exists: 2026-11-30/Alice A. Juma". Why: the questionnaire
+        //would otherwise overwrite the existing record's other values
+        //silently. Nothing is written
+        async refuse_existing(cell: cell, myrecord: record, key: string): Promise<void> {
+            //
+            //The panel of the record, and its name, e.g., visit
+            const panel: ventity|undefined = this.get_nearest_ventity(this);
+            const ename: string = panel?.entity_name ?? 'record';
+            //
+            //Go to the existing record, moving the window if needed
+            const found: cell|undefined = panel ? await panel.go_to(key) : undefined;
+            //
+            //Select it, unless it is selected already. Why the check:
+            //selecting a selected cell deselects it
+            if (found && !found.is_selected) found.select();
+            //
+            //Clear the new row: its cells get their default values again
+            const creator: margins.creator|undefined = panel?.organizer.children?.by_position
+                .find((zone: homozone): zone is margins.creator => zone instanceof margins.creator);
+            creator?.clear();
+            //
+            //Untick the save button, and close the record
+            if (cell.io instanceof radio) cell.io.input.checked = false;
+            myrecord.close();
+            //
+            //Say so: naming the existing record by its friend, if it is shown,
+            //e.g., 2026-11-30/Alice A. Juma
+            if (found) {
+                const friend: string = panel?.cells_indexed?.[key]?.[`${ename}_friend`]?.td.textContent?.trim() || `${ename} ${key}`;
+                myalert(`<p>The new ${ename} already exists: ${record.escape(friend)}.</p><p>It was not saved again; the existing ${ename} is now selected.</p>`);
+            }
+            //
+            //...or saying why it is not shown, e.g., a search hides it
+            else {
+                myalert(`<p>The new ${ename} already exists, so it was not saved again.</p><p>It is not among the ${ename} records shown: clear the search or filters to see it.</p>`);
+            }
         }
         //
         //Refresh the current panel after the given record was saved successfully
@@ -9479,6 +9730,28 @@ export  class ventity extends panel{
         //organizer loads the page, but only this panel knows its filter, e.g.,
         //with Kisumu clinic ticked, patients 51-100 must turn green too
         this.organizer.onmore = (): Promise<void> => this.highlight();
+        //
+        //Typing in, or changing, the new-record row touches it and checks it
+        //for a record that exists already, e.g., a visit whose patient and
+        //date are now known (see margins.creator.check_existing)
+        const on_entry = (event: Event): void => {
+            //
+            //Only the cells of the new-record row count
+            const td: Element|null = (event.target as Element|null)?.closest('td.creator') ?? null;
+            if (!td) return;
+            //
+            //Mark the row touched, and check soon
+            const creator: margins.creator|undefined = this.organizer.children?.by_position
+                .find((zone: homozone): zone is margins.creator => zone instanceof margins.creator);
+            if (creator) creator.touched = true;
+            this.parent.schedule_new_record_check();
+        };
+        this.envelop.addEventListener('input', on_entry);
+        this.envelop.addEventListener('change', on_entry);
+        //
+        //A click in this panel, e.g., on a patient, may make the identifiers
+        //of another panel's new record known: check the touched rows soon
+        this.envelop.addEventListener('click', (): void => this.parent.schedule_new_record_check());
     }
     //
     //Select the current panel by adding the select_panel class to th... 
@@ -9617,6 +9890,26 @@ export  class ventity extends panel{
             key: String(row.k),
             match: row.m === undefined || Number(row.m) === 1
         }));
+    }
+    //
+    //Show a short notice at the top of this panel that fades away by itself,
+    //e.g., "This visit already exists: 2026-11-02/Alice Njeri -- it is now
+    //selected". Why not a dialog: the user may be typing, and a notice needs
+    //no click
+    notify(text: string): void {
+        //
+        //Remove an earlier notice, if any
+        this.envelop.querySelector('div.zone_notice')?.remove();
+        //
+        //Show the new one
+        const notice: HTMLDivElement = document.createElement('div');
+        notice.className = 'zone_notice';
+        notice.textContent = text;
+        this.envelop.appendChild(notice);
+        //
+        //Fade it after 3 s, and remove it after 4 s
+        window.setTimeout((): void => notice.classList.add('fading'), 3000);
+        window.setTimeout((): void => notice.remove(), 4000);
     }
     //
     //Go to the given record: if it is not drawn, move the window to the page
@@ -9825,6 +10118,10 @@ export  class ventity extends panel{
         //
         //Highlight all the panel's data
         this.highlight();
+        //
+        //A redraw, e.g., after a tick, may make the identifiers of a new
+        //record known: check the touched new-record rows soon
+        this.parent.schedule_new_record_check();
     }
     //
     //Show selection by highlighting the given results

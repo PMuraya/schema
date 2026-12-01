@@ -260,3 +260,25 @@ body.wrap_text td span.normal {
 body.wrap_text div.panel td {
     vertical-align: top;
 }
+
+/* A short notice at the top of a panel, e.g., "This visit already exists:
+   2026-11-02/Alice Njeri -- it is now selected". It fades away by itself (see
+   ventity.notify in zone.ts), so typing is not interrupted */
+div.zone_notice {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    z-index: 20;
+    max-width: 90%;
+    padding: 3px 8px;
+    font-size: smaller;
+    background-color: #fff8d0;
+    border: 1px solid #e0a800;
+    border-radius: 3px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    opacity: 1;
+    transition: opacity 1s;
+}
+div.zone_notice.fading {
+    opacity: 0;
+}
