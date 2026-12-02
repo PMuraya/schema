@@ -174,7 +174,10 @@ export class view extends mutall {
     //return its result, e.g., call_server('rentize', 'sms_status', [12])
     //gives {id: 12, state: 'Delivered', ...}. Why a helper: every call is a
     //POST of the method's arguments, {margs}, that replies {ok, result}, as
-    //with the PHP index.php; a failure throws the server's message
+    //with the PHP index.php; a failure throws the server's message. Why a
+    //plain Error, not mutall_error: mutall_error alerts the user as it is
+    //made, and the caller decides that, e.g., tracker only logs a failed
+    //alert to the others, and Rentize shows its own message
     async call_server(app, method, margs) {
         //
         //Post the arguments to /<app>/<method>, e.g., /rentize/read
@@ -189,14 +192,14 @@ export class view extends mutall {
         //html page, not {ok, result}
         const type = response.headers.get('content-type') ?? '';
         if (!type.includes('application/json')) {
-            this.throw_error(`The application server refused ${app}/${method} (${response.status} ${response.statusText}).`);
+            throw new Error(`The application server refused ${app}/${method} (${response.status} ${response.statusText}).`);
         }
         const output = await response.json();
         //
         //Return the result, or throw the server's error, e.g., "Read a
         //statement first."
         if (!output.ok) {
-            this.throw_error(String(output.result));
+            throw new Error(String(output.result));
         }
         return output.result;
     }
