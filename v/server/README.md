@@ -41,6 +41,7 @@ For example, `POST /tracker/changed` with `{"margs":[endpoint]}` runs
   is logged. Only the `<app>_server.js` file itself is reloaded, not other
   local modules it imports. Changes to those need a server restart.
 - **Errors:** an error in a method becomes `{ok:false}`. The server stays up.
+- **Size:** a body may be up to 10 MB, e.g., a PDF sent as base64 text.
 
 ## Services every app inherits
 - `this.push_send(app, payload, except_endpoint?)` pushes

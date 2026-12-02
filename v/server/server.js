@@ -85,7 +85,11 @@ export class server extends nodejs {
         //e.g., http://localhost during development
         server.app = express();
         server.app.use(cors({ origin: server.settings.origins ?? ['http://localhost', 'http://127.0.0.1'] }));
-        server.app.use(express.json());
+        //
+        //Accept JSON bodies of up to 10 MB. Why: apps upload files as base64
+        //text, e.g., rentize's bank statement PDFs, which pass Express's
+        //default of 100 kB
+        server.app.use(express.json({ limit: '10mb' }));
         //
         //A plain answer at the root, to check that the server is up
         server.app.get('/', (_req, res) => {
