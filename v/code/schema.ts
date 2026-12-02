@@ -322,7 +322,58 @@ export abstract class view extends mutall{
     //mutall_error class which is a specilaizaton of the Error class
     throw_error(msg:string, ...extras:Array<any>):never{
         throw new mutall_error(msg, extras);
-    }     
+    }
+    //
+    //Work out the mutall application server's address from the page's own
+    //address, e.g., "https://mutall.co.ke/app_server" for a page on
+    //mutall.co.ke, and "http://localhost:3000" for one on this PC. Why two
+    //forms: an https page may not call a plain http address, so a hosted
+    //site's web server (nginx) passes /app_server on to port 3000; a page on
+    //this PC, or on a phone on the same Wi-Fi, calls port 3000 directly. Why
+    //not "localhost": on a phone, that is the phone itself
+    static find_app_server(): string {
+        //
+        //A secure page calls the server through its own site, e.g.,
+        //"https://mutall.co.ke" gives "https://mutall.co.ke/app_server"
+        if (location.protocol === 'https:') {
+            return `${location.origin}/app_server`;
+        }
+        //
+        //Otherwise call port 3000 on the page's computer, e.g.,
+        //"http://192.168.100.17/rentize/..." gives "http://192.168.100.17:3000"
+        return `${location.protocol}//${location.hostname}:3000`;
+    }
+    //
+    //Call a method of an app's class on the mutall application server and
+    //return its result, e.g., call_server('rentize', 'sms_status', [12])
+    //gives {id: 12, state: 'Delivered', ...}. Why a helper: every call is a
+    //POST of the method's arguments, {margs}, that replies {ok, result}, as
+    //with the PHP index.php; a failure throws the server's message
+    async call_server(app: string, method: string, margs: Array<unknown>): Promise<any> {
+        //
+        //Post the arguments to /<app>/<method>, e.g., /rentize/read
+        const response: Response = await fetch(`${view.find_app_server()}/${app}/${method}`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({margs})
+        });
+        //
+        //Read the reply. Why check the type first: a server that refuses the
+        //request outright, e.g., a body over its size limit, answers with an
+        //html page, not {ok, result}
+        const type: string = response.headers.get('content-type') ?? '';
+        if (!type.includes('application/json')) {
+            this.throw_error(`The application server refused ${app}/${method} (${response.status} ${response.statusText}).`);
+        }
+        const output: {ok: boolean, result: any} = await response.json();
+        //
+        //Return the result, or throw the server's error, e.g., "Read a
+        //statement first."
+        if (!output.ok) {
+            this.throw_error(String(output.result));
+        }
+        return output.result;
+    }
     //
     //Compares 2 aliases for equality
     //Two aliases are equal if their json string representations are equal
