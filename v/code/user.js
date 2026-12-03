@@ -76,7 +76,8 @@ export class user extends view {
         window.location.reload();
     }
     //
-    //Welcome the user and prepare to logout, e.g., "Welcome kamau/12"
+    //Welcome the user and prepare to logout, e.g., "Peter Muraya" beside a
+    // Logout button. Why just the name: it is short enough for a phone's header
     welcome(proxy) {
         //
         //Create the welcome message
@@ -86,15 +87,17 @@ export class user extends view {
         //Place holder for the user's photo
         this.avator = this.create_element('div', proxy, { id: 'avator' });
         //
-        //Set the welcome message, including the primary key for debugging
-        welcome.innerHTML = `Welcome ${this.iuser.name}/${this.iuser.user}`;
+        //Show the user's name, e.g., "Peter Muraya", as text (never as markup),
+        // and say what it means on hovering
+        welcome.textContent = this.iuser.name;
+        welcome.title = `Signed in as ${this.iuser.name}`;
         //
         //Remove the login button, if it exists
         if (this.login_button)
             this.login_button.remove();
         //
         //Create the logout button
-        this.logout_button = this.create_element('button', proxy, { textContent: 'Click to Logout' });
+        this.logout_button = this.create_element('button', proxy, { textContent: 'Logout' });
         this.logout_button.onclick = () => this.logout();
     }
     //
@@ -102,7 +105,7 @@ export class user extends view {
     invite(proxy) {
         //
         //Create the login button
-        this.login_button = this.create_element('button', proxy, { textContent: 'Click to Login' });
+        this.login_button = this.create_element('button', proxy, { textContent: 'Login' });
         //
         //On clicking it, authorise the user, then reload the page
         this.login_button.onclick = async () => {
